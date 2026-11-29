@@ -4,7 +4,9 @@ import com.alkkuni.core.product.FunctionalCategory
 import com.alkkuni.core.product.entity.Product
 import com.alkkuni.core.product.entity.ProductCategory
 import com.alkkuni.core.product.entity.ProductIngredient
+import com.alkkuni.core.product.entity.ShoppingLink
 import com.alkkuni.core.product.enums.BasisCheck
+import com.alkkuni.core.product.enums.LinkType
 import com.alkkuni.core.product.enums.ParseStatus
 import com.alkkuni.core.product.enums.ProductStatus
 import com.linecorp.kotlinjdsl.dsl.jpql.Jpql
@@ -117,6 +119,9 @@ class ProductExploreRepository(
                     .orderBy(
                         // 수출용 제품(V14)은 어느 정렬이든 국내 제품 뒤다.
                         path(Product::exportOnly).asc(),
+                        // 메인 카드(onSale)는 구매 링크가 있는 제품을 먼저 낸다(PLANNING.md "메인 인기 성분").
+                        // 링크 개수가 아니라 있다/없다로만 나눈다(링크가 여러 개라고 더 앞에 오지 않게).
+                        if (cond.onSale) caseWhen(exists(detailLinkIds("lord"))).then(0).`else`(1).asc() else null,
                         *when (sort) {
                             ProductExploreSort.AMOUNT -> amountOrder(requireNotNull(cond.base))
                             ProductExploreSort.LATEST -> arrayOf(path(Product::reportedOn).desc().nullsLast())
@@ -157,8 +162,15 @@ class ProductExploreRepository(
             ProductMarket.DOMESTIC -> path(Product::exportOnly).eq(false)
             ProductMarket.EXPORT -> path(Product::exportOnly).eq(true)
         },
+        // 구매 링크가 있으면 판매처를 확인한 제품이라 판매 추정이 아니어도 낸다.
         if (cond.onSale) {
-            and(path(Product::productionQty).gt(0L), path(Product::exportOnly).eq(false), trim(path(Product::intakeMethod)).ne(""))
+            and(
+                path(Product::exportOnly).eq(false),
+                or(
+                    and(path(Product::productionQty).gt(0L), trim(path(Product::intakeMethod)).ne("")),
+                    exists(detailLinkIds("lsale")),
+                ),
+            )
         } else {
             null
         },
@@ -170,6 +182,15 @@ class ProductExploreRepository(
             else -> null
         },
     )
+
+    // 상세(DETAIL) 링크만 판매처를 확인한 근거로 본다. 검색(SEARCH) 링크는 확신도가 낮을 때 쓰는 대체 링크다(ADR-008).
+    private fun Jpql.detailLinkIds(alias: String): Subquery<Long> {
+        val sl = entity(ShoppingLink::class, alias)
+        return select(sl(ShoppingLink::id))
+            .from(sl)
+            .whereAnd(sl(ShoppingLink::productId).eq(path(Product::id)), sl(ShoppingLink::type).eq(LinkType.DETAIL))
+            .asSubquery()
+    }
 
     // product_category의 PK가 (product_id, category)라 상관 서브쿼리가 PK로 바로 찾는다.
     private fun Jpql.hasCategory(category: FunctionalCategory): Subquery<Long> {
