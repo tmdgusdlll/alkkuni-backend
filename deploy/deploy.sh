@@ -36,10 +36,9 @@ aws ssm get-parameters-by-path --region "$REGION" --path /alkkuni/prod --with-de
 printf "API_TAG='%s'\nBATCH_TAG='%s'\n" "$SHA" "$SHA" >> .next/.env
 
 # 2. ECR 로그인(인스턴스 역할) 후 새 이미지 받기. 여기서 실패하면 서버는 아무것도 바뀌지 않는다.
-#    nginx도 받는다. 마이너 태그(1.30-alpine)라 받지 않으면 처음 받은 패치 버전에 머문다. 이미지가 바뀌면 up -d가 컨테이너를 새로 만든다.
 REGISTRY=$(grep '^IMAGE_REGISTRY=' .next/.env | cut -d= -f2 | tr -d "'")
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
-docker compose -f .next/compose.prod.yaml --env-file .next/.env --profile job pull api batch nginx
+docker compose -f .next/compose.prod.yaml --env-file .next/.env --profile job pull api batch
 
 # 3. 지금 파일을 .prev/에 두고 새 파일로 바꾼다. 첫 배포면 .prev가 없다.
 rm -rf .prev
