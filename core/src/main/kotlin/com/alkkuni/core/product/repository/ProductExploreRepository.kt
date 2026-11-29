@@ -98,8 +98,10 @@ class ProductExploreRepository(
     private val productIngredientRepository: ProductIngredientRepository,
 ) {
 
-    fun find(cond: ProductExploreCondition, sort: ProductExploreSort, page: Int, size: Int): Page<ProductExploreRow> =
-        productRepository.findPage(
+    fun find(cond: ProductExploreCondition, sort: ProductExploreSort, page: Int, size: Int): Page<ProductExploreRow> {
+        // 함량순일 때만 판매 추정 단계에 쓴다. 쿼리당 한 번 읽는다.
+        val maxYear = if (sort == ProductExploreSort.AMOUNT) productRepository.findMaxProductionYear() else null
+        return productRepository.findPage(
             PageRequest.of(page, size),
             {
                 selectNew<ProductExploreRow>(
@@ -122,6 +124,9 @@ class ProductExploreRepository(
                         // 메인 카드(onSale)는 구매 링크가 있는 제품을 먼저 낸다(PLANNING.md "메인 인기 성분").
                         // 링크 개수가 아니라 있다/없다로만 나눈다(링크가 여러 개라고 더 앞에 오지 않게).
                         if (cond.onSale) caseWhen(exists(detailLinkIds("lord"))).then(0).`else`(1).asc() else null,
+                        // 함량순은 판매 추정 → 신제품 → 나머지 단계를 함량보다 앞에 둔다(2026-11-30, PLANNING.md "노출 순서·판매 필터").
+                        // 최신순에는 쓰지 않는다(새로 나온 제품을 보려는 정렬).
+                        if (sort == ProductExploreSort.AMOUNT) salesTier(maxYear).desc() else null,
                         *when (sort) {
                             ProductExploreSort.AMOUNT -> amountOrder(requireNotNull(cond.base))
                             ProductExploreSort.LATEST -> arrayOf(path(Product::reportedOn).desc().nullsLast())
@@ -134,6 +139,7 @@ class ProductExploreRepository(
                 select(count(path(Product::id))).from(entity(Product::class)).whereAnd(*predicates(cond))
             },
         )
+    }
 
     // 한 페이지 제품의 고른 성분 행. (제품 id, 성분 id) → 원문 성분표 순서의 행 목록. 행이 없으면 키가 없다.
     fun amounts(productIds: Collection<Long>, ingredientIds: Collection<Long>): Map<Pair<Long, Long>, List<ProductIngredient>> {
@@ -182,6 +188,34 @@ class ProductExploreRepository(
             else -> null
         },
     )
+
+    /**
+     * 판매 추정 단계. 2 = 판매 추정, 1 = 신제품(중립), 0 = 판매 추정 아님.
+     * 규칙과 근거는 검색의 ProductSearchRepository.salesTier와 같다(둘을 같이 고친다).
+     * - 섭취방법이 비면 0(대부분 B2B 원료)
+     * - 생산량 > 0이면 2
+     * - 최신 실적 연도(maxYear) 안이나 뒤에 신고됐고 실적 없음, 또는 그해 하반기 이후 신고·생산 0이면 1
+     * 실적을 한 번도 받지 않았으면(maxYear null) 신제품 단계가 없다.
+     * 수출용은 앞의 export_only 정렬로 이미 뒤라 여기서 보지 않는다.
+     */
+    private fun Jpql.salesTier(maxYear: Int?) = run {
+        val intake = path(Product::intakeMethod)
+        val qty = path(Product::productionQty)
+        val reportedOn = path(Product::reportedOn)
+        val known = caseWhen(or(intake.isNull(), trim(intake).eq(""))).then(0)
+            .`when`(qty.gt(0L)).then(2)
+        val withFresh = if (maxYear == null) {
+            known
+        } else {
+            known.`when`(
+                or(
+                    and(qty.isNull(), reportedOn.ge(LocalDate.of(maxYear, 1, 1))),
+                    and(qty.eq(0L), reportedOn.ge(LocalDate.of(maxYear, 7, 1))),
+                ),
+            ).then(1)
+        }
+        withFresh.`else`(0)
+    }
 
     // 상세(DETAIL) 링크만 판매처를 확인한 근거로 본다. 검색(SEARCH) 링크는 확신도가 낮을 때 쓰는 대체 링크다(ADR-008).
     private fun Jpql.detailLinkIds(alias: String): Subquery<Long> {

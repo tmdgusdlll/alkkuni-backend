@@ -247,6 +247,32 @@ class ProductExploreApiTest(
     }
 
     @Test
+    fun `함량순은 판매 추정, 신제품, 나머지 순이고 그 안에서 함량순이다`() {
+        // 최신 실적 연도는 저장된 production_year의 최댓값(2025, setProduction)이다. 규칙은 검색 관련도순과 같다
+        val high = product("아연 고함량", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "30") }
+        val saleLow = product("아연 판매 A", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "8"); setProduction(it, 100) }
+        val saleHigh = product("아연 판매 B", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "12"); setProduction(it, 50) }
+        val fresh = product("아연 신제품", reportedOn = LocalDate.of(2025, 3, 1)).also { has(it, "아연", "10") }
+        val noIntake = product("아연 원료형", reportedOn = LocalDate.of(2015, 1, 1), intakeMethod = "").also { has(it, "아연", "40"); setProduction(it, 900) }
+
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}") }.andExpect {
+            jsonPath("$.data.items[*].id") {
+                value(contains(saleHigh.toInt(), saleLow.toInt(), fresh.toInt(), noIntake.toInt(), high.toInt()))
+            }
+        }
+    }
+
+    @Test
+    fun `최신순에는 판매 추정 단계를 쓰지 않는다`() {
+        val sale = product("아연 판매", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "8"); setProduction(it, 100) }
+        val newer = product("아연 최근", reportedOn = LocalDate.of(2020, 1, 1)).also { has(it, "아연", "8") }
+
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("sort", "latest") }.andExpect {
+            jsonPath("$.data.items[*].id") { value(contains(newer.toInt(), sale.toInt())) }
+        }
+    }
+
+    @Test
     fun `최신 신고순과 페이지 나누기`() {
         val old = product("A", reportedOn = LocalDate.of(2020, 1, 1)).also { has(it, "아연", "1") }
         val none = product("B", reportedOn = null).also { has(it, "아연", "1") }
@@ -381,11 +407,12 @@ class ProductExploreApiTest(
 
         mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("onSale", "true") }.andExpect {
             jsonPath("$.data.totalCount") { value(3) }
-            jsonPath("$.data.items[*].id") { value(contains(linkedNoProduction.toInt(), linkedLow.toInt(), estimated.toInt())) }
+            // 링크 있는 제품 안에서는 판매 추정 단계 → 함량순이다(2026-11-30). 함량은 신상(10)이 더 높지만 생산실적이 없다
+            jsonPath("$.data.items[*].id") { value(contains(linkedLow.toInt(), linkedNoProduction.toInt(), estimated.toInt())) }
         }
-        // onSale이 아니면 링크로 순서를 바꾸지 않는다(탐색 표는 함량순 그대로).
+        // onSale이 아니면 링크로 순서를 바꾸지 않는다(판매 추정 단계 → 함량순).
         mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("market", "domestic") }.andExpect {
-            jsonPath("$.data.items[*].id") { value(contains(estimated.toInt(), linkedNoProduction.toInt(), linkedLow.toInt())) }
+            jsonPath("$.data.items[*].id") { value(contains(estimated.toInt(), linkedLow.toInt(), linkedNoProduction.toInt())) }
         }
     }
 
