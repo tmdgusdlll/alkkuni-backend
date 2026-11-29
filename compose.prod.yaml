@@ -33,7 +33,10 @@ x-logging: &logging
 
 services:
   nginx:
-    image: nginx:1.29-alpine
+    # 1.29는 nginx가 legacy로 보고 보안 패치를 내지 않는다(nginx2root 등 2026-11-18 공지).
+    # 패치 버전까지 고정한다. 마이너 태그(1.30-alpine)는 가리키는 이미지가 바뀌어 커밋을 되돌려도 nginx가 되돌아가지 않는다.
+    # 패치는 nginx 보안 공지를 보고 이 줄을 PR로 올린다.
+    image: nginx:1.30.8-alpine
     ports:
       - "80:80"
     volumes:
