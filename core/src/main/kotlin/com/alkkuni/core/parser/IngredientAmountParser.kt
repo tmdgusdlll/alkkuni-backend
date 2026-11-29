@@ -25,8 +25,8 @@ object IngredientAmountParser {
 
     // 규칙을 바꾸면 올린다. product_ingredient.parser_version에 남아 재파싱 대상을 고르는 데 쓴다.
     // 섭취방법 파서(IntakeMethodParser), 분모 확인, 단위 통일(AmountUnit), 1일 함량 규칙을 바꿀 때도 올린다.
-    // 2: 섭취방법 파싱 추가. 3: 1일 함량, 섭취방법으로 원료 판정 추가.
-    const val VERSION = "3"
+    // 2: 섭취방법 파싱 추가. 3: 1일 함량, 섭취방법으로 원료 판정 추가. 4: 단위 뒤 괄호 IU 병기("125μg(5000IU)/300mg") 읽기.
+    const val VERSION = "4"
 
     // (?U): 원문의 전각 공백·숫자도 \s·\d로 잡는다.
     // 쉼표는 세 자리 구분일 때만 받는다. "1,5g", "2,25g"은 소수점인지 오타인지 알 수 없어 추측하지 않고 버린다.
@@ -37,12 +37,12 @@ object IngredientAmountParser {
     private const val UNIT = """(?:[억개]|[^\d\s/()\[\]{}｛｝:：,.~～%가-힣])[^/()\[\]{}｛｝:：,~～%가-힣]{0,15}?"""
     private const val BASIS_UNIT = """[A-Za-zμµ㎍㎎㎖]+"""
 
-    // 1.4mg/7g, 100,000,000(1억) CFU / 2 g, 5,000,000,000 CFU/g(분모 생략), 50mgNE[800mg](분모가 대괄호), 3 ㎍, 120 IU/2 g(IU 병기는 버림)
+    // 1.4mg/7g, 100,000,000(1억) CFU / 2 g, 5,000,000,000 CFU/g(분모 생략), 50mgNE[800mg](분모가 대괄호), 3 ㎍, 120 IU/2 g·125μg(5000IU)/300mg(IU 병기는 버림)
     // "823.2mg~1,029mg/6,000mg"처럼 함량이 범위면 아래값을 함량으로 쓴다(보장되는 최소량). 위쪽 값은 건너뛴다.
     // "80~120mg/g"처럼 물결표 뒤 숫자는 범위의 위쪽 값이라 함량이 아니다.
     private val amountPattern = Regex(
         """(?U)(?<![A-Za-z\d.,+])(?<![~～]\s{0,3})(?<amt>$NUMBER)(?:\s*\(\s*$NUMBER\s*[만억조]\s*\))?\s*(?<unit>$UNIT)""" +
-            """(?:\s*,\s*$NUMBER\s*IU)?(?:\s*[~～]\s*$NUMBER\s*$UNIT)?\s*""" +
+            """(?:\s*,\s*$NUMBER\s*IU|\s*\(\s*$NUMBER\s*IU\s*\))?(?:\s*[~～]\s*$NUMBER\s*$UNIT)?\s*""" +
             """(?:/\s*(?<den>$NUMBER)?\s*(?<denunit>$BASIS_UNIT)|\[\s*(?<den2>$NUMBER)\s*(?<denunit2>$BASIS_UNIT)\s*])""",
     )
 
@@ -73,10 +73,11 @@ object IngredientAmountParser {
 
     // 못 읽은 줄을 찾는 느슨한 함량 모양. 숫자에 아무 쉼표·마침표를 받고("1,5g", "4, 100mg"), 분모 단위도 가리지 않는다("100mg/1정").
     // 단위 자리에 숫자·괄호·콜론·한글을 받지 않아야 "1. 납(mg/kg)", "1. MSM 1.5g/…"의 항목 번호에서 시작하지 않는다.
+    // 단위와 분모 사이 괄호 하나("10μg(400IU)/", "5mg(as 아연)/")는 받는다. 엄격한 패턴이 못 읽는 괄호 변형을 조용히 버리지 않게.
     // 단위가 없는 "세균수 : 100 /mL", 범위의 위쪽 값("80~120mg/g"), 성분명 안의 숫자("비타민B1 / 1.2mg")는 함량 모양이 아니다.
     private val looseAmount = Regex(
         """(?U)(?<![A-Za-z\d.,])(?<![~～]\s{0,3})\d+(?:[.,]\s?\d+)*\s*[^\s\d/()\[\]{}:：가-힣][^\d/\n()\[\]{}:：가-힣]{0,14}?""" +
-            """\s*/\s*(?:\d+(?:[.,]\s?\d+)*)?\s*[^\s\d]""",
+            """(?:\s*\([^()\n]{1,20}\))?\s*/\s*(?:\d+(?:[.,]\s?\d+)*)?\s*[^\s\d]""",
     )
 
     fun parse(standardText: String): ParseResult {

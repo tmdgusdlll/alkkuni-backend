@@ -21,6 +21,29 @@ class IngredientAmountParserTest {
     }
 
     @Test
+    fun `단위 뒤 괄호 IU 병기도 넘기고 읽는다`() {
+        // 괄호 IU가 단위와 분모 사이에 있으면 비타민D만 빠졌다(로컬 171개, 50개는 함량 0개). 원문은 각 신고번호의 해당 줄.
+        val cases = mapOf(
+            // 202500183106
+            " (2) 비타민 D : 표시량(125μg(5000IU)/300mg)의 80~180%" to listOf("비타민 D", "125", "μg", "300", "mg"),
+            // 20190009105438
+            "4. 비타민D : 표시량(10μg(400 IU)/2g)의 80~180%" to listOf("비타민D", "10", "μg", "2", "g"),
+            // 20040015104235
+            "- 비타민D : 10μg (400IU) / 2,400mg (표시량 80~180%)" to listOf("비타민D", "10", "μg", "2400", "mg"),
+            // 2015001000283
+            "(2) 비타민D: 125 μg (5,000 IU)/650 mg의 80~180%" to listOf("비타민D", "125", "μg", "650", "mg"),
+            // 20040017006906
+            "2) 비타민D: 표시량 {25㎍(1,000IU)/ 130mg}의 80~180%" to listOf("비타민D", "25", "㎍", "130", "mg"),
+            // 200700170351931
+            "2. 비타민D : 표시량[50µg(2,000 IU) / 300mg]의 80~180%" to listOf("비타민D", "50", "µg", "300", "mg"),
+        )
+        for ((line, want) in cases) {
+            assertEquals(listOf(want), parse(line), line)
+            assertEquals(emptyList(), IngredientAmountParser.parse(line).unreadLines, line)
+        }
+    }
+
+    @Test
     fun `항목 번호를 함량으로 읽지 않는다`() {
         // 20040015104143
         assertEquals(
@@ -141,6 +164,8 @@ class IngredientAmountParserTest {
             "4) 비타민 E : 표시량(5,5mga-TE/1,500mg)의 80~150%",
             "-비타민D: 표시량(3㎍/4, 100mg)의 80~180%",
             "5) 6,7-Dimethylesculetin - 표시량[0.138mg/4정(2,000mg)]의 80~120%",
+            // 단위 뒤 괄호가 IU가 아니면 엄격한 패턴이 못 읽는다. 조용히 버리지 않고 검수로 보낸다(합성 예시)
+            "3) 아연 : 표시량(8.5mg(as 아연)/2g)의 80~150%",
         )) {
             assertEquals(listOf(line), IngredientAmountParser.parse(line).unreadLines, line)
         }
