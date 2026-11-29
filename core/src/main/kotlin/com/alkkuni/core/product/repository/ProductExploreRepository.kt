@@ -100,7 +100,7 @@ class ProductExploreRepository(
 
     fun find(cond: ProductExploreCondition, sort: ProductExploreSort, page: Int, size: Int): Page<ProductExploreRow> {
         // 함량순일 때만 판매 추정 단계에 쓴다. 쿼리당 한 번 읽는다.
-        val maxYear = if (sort == ProductExploreSort.AMOUNT) productRepository.findMaxProductionYear() else null
+        val maxYear = if (sort == ProductExploreSort.AMOUNT && !cond.onSale) productRepository.findMaxProductionYear() else null
         return productRepository.findPage(
             PageRequest.of(page, size),
             {
@@ -125,8 +125,9 @@ class ProductExploreRepository(
                         // 링크 개수가 아니라 있다/없다로만 나눈다(링크가 여러 개라고 더 앞에 오지 않게).
                         if (cond.onSale) caseWhen(exists(detailLinkIds("lord"))).then(0).`else`(1).asc() else null,
                         // 함량순은 판매 추정 → 신제품 → 나머지 단계를 함량보다 앞에 둔다(2026-11-30, PLANNING.md "노출 순서·판매 필터").
-                        // 최신순에는 쓰지 않는다(새로 나온 제품을 보려는 정렬).
-                        if (sort == ProductExploreSort.AMOUNT) salesTier(maxYear).desc() else null,
+                        // 최신순에는 쓰지 않는다(새로 나온 제품을 보려는 정렬). 메인 카드(onSale)도 쓰지 않는다: 링크 없는 행은 필터로
+                        // 이미 모두 판매 추정이라 바뀌는 건 링크 있는 제품끼리의 순서뿐인데, 링크가 판매 추정보다 강한 근거라 함량순 그대로 둔다.
+                        if (sort == ProductExploreSort.AMOUNT && !cond.onSale) salesTier(maxYear).desc() else null,
                         *when (sort) {
                             ProductExploreSort.AMOUNT -> amountOrder(requireNotNull(cond.base))
                             ProductExploreSort.LATEST -> arrayOf(path(Product::reportedOn).desc().nullsLast())

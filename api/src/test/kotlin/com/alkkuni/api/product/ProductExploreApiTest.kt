@@ -263,6 +263,36 @@ class ProductExploreApiTest(
     }
 
     @Test
+    fun `함량순 판매 추정 단계는 검색과 같은 규칙이다`() {
+        // 검색 salesTier(ProductSearchApiTest)와 같은 입력. 최신 실적 연도 = 2025
+        val sale = product("아연 판매", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "1"); setProduction(it, 300) }
+        // 하반기 첫날 신고·생산 0 → 중립
+        val zeroSecondHalf = product("아연 하반기", reportedOn = LocalDate.of(2025, 7, 1)).also { has(it, "아연", "2"); setProduction(it, 0) }
+        // 상반기 신고·생산 0 → 판매 추정 아님
+        val zeroFirstHalf = product("아연 상반기", reportedOn = LocalDate.of(2025, 6, 30)).also { has(it, "아연", "9"); setProduction(it, 0) }
+        // 섭취방법 null·공백은 생산량이 있어도 판매 추정 아님
+        val nullIntake = product("아연 원료 A", reportedOn = LocalDate.of(2015, 1, 1), intakeMethod = null).also { has(it, "아연", "8"); setProduction(it, 900) }
+        val blankIntake = product("아연 원료 B", reportedOn = LocalDate.of(2015, 1, 1), intakeMethod = "  ").also { has(it, "아연", "7"); setProduction(it, 900) }
+
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}") }.andExpect {
+            jsonPath("$.data.items[*].id") {
+                value(contains(sale.toInt(), zeroSecondHalf.toInt(), zeroFirstHalf.toInt(), nullIntake.toInt(), blankIntake.toInt()))
+            }
+        }
+    }
+
+    @Test
+    fun `생산실적을 한 번도 받지 않았으면 함량순은 함량만 본다`() {
+        // 최신 실적 연도가 없으면(null) 신제품 단계도 없다. 최근 신고 제품이 함량 높은 옛 제품을 앞지르지 않는다
+        val old = product("아연 옛", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "30") }
+        val recent = product("아연 새", reportedOn = LocalDate.of(2026, 3, 1)).also { has(it, "아연", "5") }
+
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}") }.andExpect {
+            jsonPath("$.data.items[*].id") { value(contains(old.toInt(), recent.toInt())) }
+        }
+    }
+
+    @Test
     fun `최신순에는 판매 추정 단계를 쓰지 않는다`() {
         val sale = product("아연 판매", reportedOn = LocalDate.of(2015, 1, 1)).also { has(it, "아연", "8"); setProduction(it, 100) }
         val newer = product("아연 최근", reportedOn = LocalDate.of(2020, 1, 1)).also { has(it, "아연", "8") }
@@ -407,8 +437,8 @@ class ProductExploreApiTest(
 
         mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("onSale", "true") }.andExpect {
             jsonPath("$.data.totalCount") { value(3) }
-            // 링크 있는 제품 안에서는 판매 추정 단계 → 함량순이다(2026-11-30). 함량은 신상(10)이 더 높지만 생산실적이 없다
-            jsonPath("$.data.items[*].id") { value(contains(linkedLow.toInt(), linkedNoProduction.toInt(), estimated.toInt())) }
+            // 메인 카드는 링크 있는 제품 안에서 함량순 그대로다. 판매 추정 단계를 쓰지 않는다(링크가 판매 추정보다 강한 근거, 2026-11-30 리뷰)
+            jsonPath("$.data.items[*].id") { value(contains(linkedNoProduction.toInt(), linkedLow.toInt(), estimated.toInt())) }
         }
         // onSale이 아니면 링크로 순서를 바꾸지 않는다(판매 추정 단계 → 함량순).
         mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("market", "domestic") }.andExpect {
