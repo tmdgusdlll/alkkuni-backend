@@ -61,7 +61,7 @@ class ProductController(
         @RequestParam(required = false) @PositiveOrZero @DecimalMax(MAX_AMOUNT) max: BigDecimal?,
         @RequestParam(defaultValue = "false") meetsReference: Boolean,
         @RequestParam(defaultValue = "all") market: String,
-        // true면 판매 추정 제품만(메인 인기 성분 카드용)
+        // true면 판매 추정·구매 링크 있는 제품만, 링크 있는 제품 먼저(메인 인기 성분 카드용)
         @RequestParam(defaultValue = "false") onSale: Boolean,
         // 없으면 성분이 있을 때 amount, 카테고리만 있을 때 latest
         @RequestParam(required = false) sort: String?,

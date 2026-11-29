@@ -39,6 +39,7 @@ class ProductExploreApiTest(
 
     @BeforeEach
     fun clean() {
+        jdbc.update("DELETE FROM shopping_link")
         jdbc.update("DELETE FROM product_ingredient")
         jdbc.update("DELETE FROM product")
     }
@@ -371,6 +372,24 @@ class ProductExploreApiTest(
     }
 
     @Test
+    fun `onSale=true면 구매 링크가 있는 제품이 판매 추정이 아니어도 나오고 함량과 상관없이 먼저 온다`() {
+        // 메인 카드에 구매 버튼이 붙는 제품을 먼저 보여 준다. 링크는 실제 판매처를 확인해 넣은 것이라 판매 추정보다 강한 근거다.
+        val estimated = product("아연 골드").also { has(it, "아연", "30"); setProduction(it, 100) }
+        val linkedLow = product("아연 라이트").also { has(it, "아연", "5"); setProduction(it, 100); link(it) }
+        val linkedNoProduction = product("아연 신상").also { has(it, "아연", "10"); link(it) }
+        product("아연 수출(수출용)").also { has(it, "아연", "40"); setProduction(it, 100); link(it) }
+
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("onSale", "true") }.andExpect {
+            jsonPath("$.data.totalCount") { value(3) }
+            jsonPath("$.data.items[*].id") { value(contains(linkedNoProduction.toInt(), linkedLow.toInt(), estimated.toInt())) }
+        }
+        // onSale이 아니면 링크로 순서를 바꾸지 않는다(탐색 표는 함량순 그대로).
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("market", "domestic") }.andExpect {
+            jsonPath("$.data.items[*].id") { value(contains(estimated.toInt(), linkedNoProduction.toInt(), linkedLow.toInt())) }
+        }
+    }
+
+    @Test
     fun `제품 이미지 URL을 붙인다`() {
         product("아연 골드").also { has(it, "아연", "30"); setImage(it, "https://image.example.com/a.jpg") }
 
@@ -476,6 +495,13 @@ class ProductExploreApiTest(
 
     private fun setProduction(productId: Long, qty: Long) {
         jdbc.update("UPDATE product SET production_year = 2025, production_qty = ? WHERE id = ?", qty, productId)
+    }
+
+    private fun link(productId: Long) {
+        jdbc.update(
+            "INSERT INTO shopping_link (product_id, store, type, url, checked_at) VALUES (?, 'NAVER', 'DETAIL', ?, now())",
+            productId, "https://naver.me/p$productId",
+        )
     }
 
     private fun setImage(productId: Long, url: String) {
