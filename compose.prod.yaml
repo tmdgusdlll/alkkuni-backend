@@ -33,7 +33,9 @@ x-logging: &logging
 
 services:
   nginx:
-    image: nginx:1.29-alpine
+    # 1.29는 nginx가 legacy로 보고 보안 패치를 내지 않는다(nginx2root 등 2026-11-18 공지). stable 1.30 계열 태그라
+    # 패치 릴리스는 deploy.sh가 배포마다 pull해 받는다(2026-11-29 기준 1.30.8).
+    image: nginx:1.30-alpine
     ports:
       - "80:80"
     volumes:

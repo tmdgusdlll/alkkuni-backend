@@ -34,6 +34,8 @@
       - [x] 남은 확인: batch 실행 중 `docker stats`(2026-11-25 KST 00:28, `run-job.sh incremental` 수동 실행, 10초 간격): api 404MiB·db 198MiB·web 55MiB·nginx 5MiB·batch 150MiB(약 1분이라 1회만 잡힘), 남은 메모리 최소 561MiB, swap 10MiB. 11-16 첫 적재(web 없음) 최소 337MiB보다 여유. 첫 적재 batch 피크 381MiB를 더해도 300MiB 이상 남는다
     - [x] CloudFront + Route 53: Nginx 실제 IP 복원·`limit_req`(PLANNING.md "보안 운영" 1겹), 보안 그룹 80은 CloudFront prefix list만 (PR #45 + 콘솔, 2026-11-18, 운영 확인은 작업 로그)
       - [x] WAF 속도 제한 모니터 → 차단 전환(2026-11-25): 11-18~11-24 규칙 `AWS-RateBasedRule-IP-1000-CreatedByCloudFront`(지표 전송 켜짐)의 CloudWatch `CountedRequests`가 한 번도 없음 = 걸린 요청 0건. 11-19~11-21 GPTBot이 `/explore?` 조합 URL을 몰아 부른 때(인증된 봇 99%, 사흘 약 26만 건, 11-20 하루 약 13만 건, 프론트 robots.txt로 막음 2026-11-21)도 닿지 않았다. WAF 규칙 편집에서 Block으로 바꿈. 무료 요금제 규칙 편집에 사용자 지정 응답이 없어 403(검색 엔진 공개 뒤 수집기가 걸리면 다시 본다). CloudFront 사용량(최근 30일, 11-25 확인): 요청 264,512건·전송 11.99GB, 거의 전부 11-19~11-21 GPTBot. 요청당 약 45KB
+      - [x] nginx 1.29 → 1.30(2026-11-29, `fix/nginx-1.30`): 1.29는 legacy라 nginx2root(CVE-2026-123007 등, 1.30.7/1.30.8에서 고침) 패치가 없다. 우리는 HTTP/1.1 `listen 80`만 써 핵심 HTTP/2·3 버그엔 해당 없고 `resolver`(CVE-2026-123634)만 걸린다. `deploy.sh`가 nginx도 pull해 마이너 태그 패치를 받는다
+      - [ ] (직접, EC2) SCTP 모듈 차단: `/etc/modprobe.d/disable-sctp.conf`에 `install sctp /bin/false`(nginx 취약점과 엮인 커널 SCTP use-after-free, 커널 패치 전 우회책. 우리는 SCTP를 쓰지 않음). AL2023 커널 패치가 나오면 `dnf update kernel` 후 재부팅
       - [ ] ACM 자동 갱신 확인: 만료 2026-12-27. 인증 CNAME이 Route 53에 남아 있고 ACM 갱신 자격이 "적격"인지
   - [x] `ApiResponse`·`@RestControllerAdvice` (PR #17)
   - [x] 수집 칼럼 추가(제형, 신고일, 기능성 원료, 기능성 원문, 주의사항) + 재적재 (PR #19)
