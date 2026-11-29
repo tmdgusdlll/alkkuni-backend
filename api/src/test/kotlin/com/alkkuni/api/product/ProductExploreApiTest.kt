@@ -390,6 +390,18 @@ class ProductExploreApiTest(
     }
 
     @Test
+    fun `onSale=true에서 링크 개수는 순서에 영향이 없고 검색 링크만 있는 제품은 판매 근거로 보지 않는다`() {
+        val one = product("아연 골드").also { has(it, "아연", "30"); link(it) }
+        val two = product("아연 라이트").also { has(it, "아연", "5"); link(it); link(it, "SEARCH") }
+        product("아연 검색만").also { has(it, "아연", "50"); link(it, "SEARCH") }
+
+        mvc.get("/api/products/explore") { param("ingredient", "${id("아연")}"); param("onSale", "true") }.andExpect {
+            jsonPath("$.data.totalCount") { value(2) }
+            jsonPath("$.data.items[*].id") { value(contains(one.toInt(), two.toInt())) }
+        }
+    }
+
+    @Test
     fun `제품 이미지 URL을 붙인다`() {
         product("아연 골드").also { has(it, "아연", "30"); setImage(it, "https://image.example.com/a.jpg") }
 
@@ -497,10 +509,10 @@ class ProductExploreApiTest(
         jdbc.update("UPDATE product SET production_year = 2025, production_qty = ? WHERE id = ?", qty, productId)
     }
 
-    private fun link(productId: Long) {
+    private fun link(productId: Long, type: String = "DETAIL") {
         jdbc.update(
-            "INSERT INTO shopping_link (product_id, store, type, url, checked_at) VALUES (?, 'NAVER', 'DETAIL', ?, now())",
-            productId, "https://naver.me/p$productId",
+            "INSERT INTO shopping_link (product_id, store, type, url, checked_at) VALUES (?, 'NAVER', ?, ?, now())",
+            productId, type, "https://naver.me/p$productId-$type",
         )
     }
 
