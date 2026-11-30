@@ -150,6 +150,16 @@ class ProductSearchApiTest(
     }
 
     @Test
+    fun `함량순은 판매 추정 제품이 함량보다 먼저다`() {
+        val high = product("아연 고함량", reportedOn = LocalDate.of(2015, 1, 1)).also { ingredient(it, "아연", "30") }
+        val sale = product("아연 판매", reportedOn = LocalDate.of(2015, 1, 1)).also { ingredient(it, "아연", "8"); setProduction(it, 100) }
+
+        mvc.get("/api/products") { param("q", "아연"); param("sort", "amount") }.andExpect {
+            jsonPath("$.data.items[*].id") { value(contains(sale.toInt(), high.toInt())) }
+        }
+    }
+
+    @Test
     fun `함량마다 하루치 확인 여부와 검수 상태를 함께 내보낸다`() {
         // 검수 대기인 값도 화면이 검증된 값과 구분할 수 있어야 한다.
         product("아연 A", parseStatus = "NEEDS_REVIEW", basisCheck = "UNVERIFIED").also { ingredient(it, "아연", "20") }

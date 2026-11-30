@@ -104,7 +104,9 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
             // 브랜드 없는 OEM 일반 이름 제품("100억 유산균 아연&비타민D")이 대표 제품보다 앞에 왔다(PLANNING.md "노출 순서·판매 필터").
             ProductSearchSort.RELEVANCE -> "${brandFirst(cond)}p.match_rank DESC, $salesTier DESC, ${similarity(cond)} DESC, (p.brand_id IS NOT NULL) DESC, p.reported_on DESC NULLS LAST"
             ProductSearchSort.LATEST -> "p.reported_on DESC NULLS LAST"
-            ProductSearchSort.AMOUNT -> "${unitOrder(sortKey("a.daily_unit"))}${sortKey("a.daily_amount")} DESC NULLS LAST"
+            // 함량순도 판매 추정 단계를 함량보다 앞에 둔다(2026-11-30, PLANNING.md "노출 순서·판매 필터"). 숨기지 않고 순서만 바꾼다.
+            // 성분 비교(ProductExploreRepository.salesTier)도 같은 규칙이다. 최신순에는 쓰지 않는다.
+            ProductSearchSort.AMOUNT -> "$salesTier DESC, ${unitOrder(sortKey("a.daily_unit"))}${sortKey("a.daily_amount")} DESC NULLS LAST"
         }
         val sql = """
             ${hits(cond)}
