@@ -10,14 +10,14 @@ SHA=${1:?커밋 sha가 필요하다}
 REPO_RAW=https://raw.githubusercontent.com/tmdgusdlll/alkkuni-backend/$SHA
 REGION=ap-northeast-2
 # 배포 하나를 이루는 파일. 이미지 태그는 .env에 있어서 이 묶음을 되돌리면 이미지도 되돌아간다.
-FILES=(compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh .env)
+FILES=(compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh .env)
 cd /opt/alkkuni
 umask 077
 compose() { docker compose -f compose.prod.yaml "$@"; }
 
 # 1. 새 파일을 .next/에 받는다. 서버 파일을 손으로 고치지 않고 깃에 있는 것만 쓴다.
 rm -rf .next && mkdir -p .next/deploy/nginx
-for f in compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh; do
+for f in compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh; do
   curl -fsSL "$REPO_RAW/$f" -o ".next/$f"
 done
 # .env는 Parameter Store(/alkkuni/prod/*)로 만든다. 작은따옴표로 감싸야 compose가 값 안의 $·#를 해석하지 않는다.
@@ -44,7 +44,8 @@ docker compose -f .next/compose.prod.yaml --env-file .next/.env --profile job pu
 rm -rf .prev
 if [ -f .env ]; then
   mkdir -p .prev/deploy/nginx
-  for f in "${FILES[@]}"; do cp -p "$f" ".prev/$f"; done
+  # 묶음에 새로 들어온 파일(예: backup.sh 첫 배포)은 서버에 아직 없어 건너뛴다. 롤백 때도 .prev에 없는 파일은 새 것이 남는다.
+  for f in "${FILES[@]}"; do [ ! -e "$f" ] || cp -p "$f" ".prev/$f"; done
 fi
 mkdir -p deploy/nginx
 for f in "${FILES[@]}"; do cp -p ".next/$f" "$f"; done
@@ -62,7 +63,7 @@ rollback() {
     echo "첫 배포라 되돌릴 것이 없다" >&2
     exit 1
   fi
-  for f in "${FILES[@]}"; do cp -p ".prev/$f" "$f"; done
+  for f in "${FILES[@]}"; do [ ! -e ".prev/$f" ] || cp -p ".prev/$f" "$f"; done
   if compose up -d --wait --wait-timeout 180 db nginx api && compose exec -T nginx nginx -s reload; then
     echo "직전 배포로 되돌렸다($(grep '^API_TAG=' .env | cut -d= -f2 | tr -d "'"))" >&2
   else
