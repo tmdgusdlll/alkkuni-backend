@@ -11,6 +11,12 @@ REPO_RAW=https://raw.githubusercontent.com/tmdgusdlll/alkkuni-backend/$SHA
 REGION=ap-northeast-2
 # 배포 하나를 이루는 파일. 이미지 태그는 .env에 있어서 이 묶음을 되돌리면 이미지도 되돌아간다.
 FILES=(compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh .env)
+# 묶음에 나중에 들어온 파일. 그 전 커밋 sha로 수동 롤백하면 깃에 없고, 처음 들어올 때는 서버에 없어서 없으면 건너뛴다.
+# 나머지 파일은 없으면 예전처럼 실패해 드러나게 둔다(.prev가 일부만 채워진 채 롤백하지 않게).
+OPTIONAL=(deploy/backup.sh)
+optional() { [[ " ${OPTIONAL[*]} " == *" $1 "* ]]; }
+# src가 있으면 복사, 없으면 optional 파일만 건너뛴다(그 외는 cp가 실패해 멈춘다).
+copy() { if [ -e "$1" ] || ! optional "$3"; then cp -p "$1" "$2"; fi; }
 cd /opt/alkkuni
 umask 077
 compose() { docker compose -f compose.prod.yaml "$@"; }
@@ -18,7 +24,7 @@ compose() { docker compose -f compose.prod.yaml "$@"; }
 # 1. 새 파일을 .next/에 받는다. 서버 파일을 손으로 고치지 않고 깃에 있는 것만 쓴다.
 rm -rf .next && mkdir -p .next/deploy/nginx
 for f in compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh; do
-  curl -fsSL "$REPO_RAW/$f" -o ".next/$f"
+  curl -fsSL "$REPO_RAW/$f" -o ".next/$f" || { optional "$f" && rm -f ".next/$f"; }
 done
 # .env는 Parameter Store(/alkkuni/prod/*)로 만든다. 작은따옴표로 감싸야 compose가 값 안의 $·#를 해석하지 않는다.
 # 감쌀 수 없는 작은따옴표가 들어간 값은 거부한다.
@@ -44,11 +50,11 @@ docker compose -f .next/compose.prod.yaml --env-file .next/.env --profile job pu
 rm -rf .prev
 if [ -f .env ]; then
   mkdir -p .prev/deploy/nginx
-  # 묶음에 새로 들어온 파일(예: backup.sh 첫 배포)은 서버에 아직 없어 건너뛴다. 롤백 때도 .prev에 없는 파일은 새 것이 남는다.
-  for f in "${FILES[@]}"; do [ ! -e "$f" ] || cp -p "$f" ".prev/$f"; done
+  for f in "${FILES[@]}"; do copy "$f" ".prev/$f" "$f"; done
 fi
 mkdir -p deploy/nginx
-for f in "${FILES[@]}"; do cp -p ".next/$f" "$f"; done
+# 옛 커밋이라 .next에 없는 optional 파일은 지금 것을 그대로 둔다.
+for f in "${FILES[@]}"; do copy ".next/$f" "$f" "$f"; done
 
 # 직전 파일로 api·db·nginx를 다시 띄운다. 직전 이미지는 아직 로컬에 있다(정리는 성공 뒤에만).
 # 새 api가 적용한 Flyway 마이그레이션은 남는다. 옛 api가 새 스키마로 뜨려면 마이그레이션은 추가만 한다(REVIEW.md).
@@ -63,7 +69,7 @@ rollback() {
     echo "첫 배포라 되돌릴 것이 없다" >&2
     exit 1
   fi
-  for f in "${FILES[@]}"; do [ ! -e ".prev/$f" ] || cp -p ".prev/$f" "$f"; done
+  for f in "${FILES[@]}"; do copy ".prev/$f" "$f" "$f"; done
   if compose up -d --wait --wait-timeout 180 db nginx api && compose exec -T nginx nginx -s reload; then
     echo "직전 배포로 되돌렸다($(grep '^API_TAG=' .env | cut -d= -f2 | tr -d "'"))" >&2
   else

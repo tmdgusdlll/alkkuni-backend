@@ -2,7 +2,9 @@
 # 운영 DB를 pg_dump(-Fc)로 떠서 S3 백업 버킷에 올린다. root crontab이 매일 KST 05:30에 부른다(증분 04:00·회수 04:30 뒤).
 # 사용: bash /opt/alkkuni/deploy/backup.sh
 # 버킷은 .env의 BACKUP_BUCKET(Parameter Store /alkkuni/prod/BACKUP_BUCKET). 보관 기간은 버킷 수명 주기(30일)가 정한다.
-# 시점 복구는 안 된다(최대 하루치 손실, PLANNING.md "백업"). 복원 절차는 docs/PROGRESS.md 작업 로그의 복구 훈련 기록을 본다.
+# 시점 복구는 안 된다(최대 하루치 손실, PLANNING.md "백업").
+# 복원(2026-12-01 로컬 확인, 운영 덤프 훈련은 부하 테스트 날): S3에서 받기(관리자 권한, 서버 역할은 쓰기만) →
+#   createdb <새 DB> → pg_restore -d <새 DB> --no-owner <덤프> → ANALYZE(통계는 덤프에 없다) → 테이블별 행 수 대조
 set -euo pipefail
 
 cd /opt/alkkuni
@@ -20,8 +22,8 @@ trap 'rm -f "$TMP"' EXIT
 start=$(date +%s)
 # 계정·DB 이름은 db 컨테이너 환경변수로 읽는다(.env의 비밀번호를 스크립트로 꺼내지 않는다).
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$TMP"
-# 목차를 읽을 수 있어야 복원할 수 있는 덤프다. 빈 파일·깨진 파일이면 여기서 멈춘다.
-compose exec -T db pg_restore --list < "$TMP" > /dev/null
+# 덤프를 끝까지 SQL로 풀어 본다(버림). --list는 앞쪽 목차만 읽어 뒤쪽 데이터가 잘려도 통과한다.
+compose exec -T db pg_restore -f /dev/null < "$TMP"
 aws s3 cp --only-show-errors "$TMP" "s3://$BUCKET/$KEY"
 
 echo "$(date -Is) 백업 완료 s3://$BUCKET/$KEY $(stat -c %s "$TMP")바이트 $(( $(date +%s) - start ))초"
