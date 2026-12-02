@@ -47,25 +47,7 @@
 
 ## 아키텍처
 
-```mermaid
-flowchart LR
-    U[사용자] --> R53[Route 53] --> CF[CloudFront + WAF]
-    CF -->|80, CloudFront IP만 허용| NG
-
-    subgraph EC2["EC2 t4g.small (2GB)"]
-        NG[Nginx] -->|/api| API[api<br/>Spring Boot]
-        NG -->|/| WEB[web<br/>Next.js]
-        WEB --> API
-        API --> DB[(PostgreSQL 17)]
-        CRON[cron] -.->|필요할 때만 실행| BATCH[batch]
-        BATCH --> DB
-    end
-
-    BATCH -->|원본 저장| S3RAW[(S3 원본)]
-    BATCH <-->|공공 API| MFDS[식약처]
-    CRON -.->|pg_dump 매일| S3BAK[(S3 백업)]
-    GH[GitHub Actions] -->|OIDC, ECR push, SSM| EC2
-```
+![알꾼이 아키텍처](docs/images/architecture.jpg)
 
 - **월 AWS 비용 5만원 이하** ([ADR-004](docs/adr/004-single-ec2-with-db.md)): EC2 한 대에 Nginx·Next.js·API·PostgreSQL을 함께 둡니다. RDS 대신 매일 `pg_dump` → S3 백업(30일 보관)
 - **직접 접속 차단**: 보안 그룹은 80번을 CloudFront prefix list에만 엽니다. SSH 없이 SSM으로만 접속
