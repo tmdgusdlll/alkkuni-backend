@@ -4,8 +4,8 @@ import { check } from 'k6';
 
 // 대상 EC2 Nginx(80). CloudFront를 거치지 않는다.
 export const BASE = __ENV.BASE_URL || 'http://localhost';
-// 제품 id는 1..MAX_ID로 빈 곳이 없다(2026-12-03 확인). 복원 뒤 max(id)가 다르면 -e MAX_ID로 넘긴다.
-export const MAX_ID = Number(__ENV.MAX_ID || 46255);
+// 제품 id는 1..MAX_ID로 빈 곳이 없다(2026-12-03 운영 복원본: count = max(id) = 46,735). 다르면 -e MAX_ID로 넘긴다.
+export const MAX_ID = Number(__ENV.MAX_ID || 46735);
 
 // 성분 이름 검색. 함량순(sort=amount)은 성분 이름 검색에서만 200이다.
 export const INGREDIENT_QUERIES = ['아연', '루테인', '엽산', '칼슘', '마그네슘', '비오틴', '셀레늄', '비타민 C', '비타민 D', '철'];

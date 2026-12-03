@@ -11,7 +11,7 @@ const UA = [
 ];
 // 단계마다 k6를 새로 띄우므로 OFFSET(앞 단계까지 보낸 요청 수)을 run.sh가 넘겨 단계 사이에도 id가 겹치지 않게 한다.
 const OFFSET = Number(__ENV.OFFSET || 0);
-// MAX_ID와 서로소인 수를 곱해 1..MAX_ID를 섞은 순서로 한 번씩 돈다. 46,255 = 5×11×29²라 7919(소수)는 서로소다.
+// MAX_ID와 서로소인 수를 곱해 1..MAX_ID를 섞은 순서로 한 번씩 돈다. 46,735 = 5×13×719라 7919(소수)는 서로소다.
 const STRIDE = 7919;
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 if (gcd(STRIDE, MAX_ID) !== 1) throw new Error(`MAX_ID ${MAX_ID}가 7919의 배수라 id가 겹친다. STRIDE를 바꾼다`);
