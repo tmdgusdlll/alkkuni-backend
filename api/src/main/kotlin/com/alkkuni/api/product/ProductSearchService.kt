@@ -48,10 +48,10 @@ class ProductSearchService(
             throw ApiException(ErrorCode.INVALID_INPUT, listOf(ErrorDetail("sort", "함량순은 성분 이름으로 검색할 때만 쓸 수 있습니다.")))
         }
 
-        val rows = searchRepository.search(cond, searchSort, page.toLong() * size, size)
+        val (rows, totalCount) = searchRepository.search(cond, searchSort, page.toLong() * size, size)
         val brands = brandRepository.refsOf(rows.map { it.brandId })
         return ProductSearchResponse(
-            totalCount = searchRepository.count(cond),
+            totalCount = totalCount,
             matchedIngredient = ingredient?.toMatchedIngredient(),
             matchedBrand = brand?.toRef(),
             items = rows.map { it.toItem(ingredient, it.brandId?.let(brands::get)) },

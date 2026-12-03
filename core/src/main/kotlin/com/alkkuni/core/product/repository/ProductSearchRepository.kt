@@ -65,6 +65,9 @@ data class ProductSearchRow(
     val imageUrl: String?,
 )
 
+// 검색 결과 한 페이지와 조건에 걸린 전체 건수.
+data class ProductSearchPage(val rows: List<ProductSearchRow>, val totalCount: Long)
+
 /**
  * 제품 검색. pg_trgm 유사도(`<%`, word_similarity)는 JPQL로 쓸 수 없어 네이티브 SQL로 둔다.
  * 원료 품목과 삭제된 제품은 뺀다.
@@ -72,7 +75,7 @@ data class ProductSearchRow(
 @Repository
 class ProductSearchRepository(private val jdbc: JdbcClient) {
 
-    fun search(cond: ProductSearchCondition, sort: ProductSearchSort, offset: Long, limit: Int): List<ProductSearchRow> {
+    fun search(cond: ProductSearchCondition, sort: ProductSearchSort, offset: Long, limit: Int): ProductSearchPage {
         require(sort != ProductSearchSort.AMOUNT || cond.ingredientId != null) { "함량순은 성분 검색에서만" }
         // ponytail: 같은 제품에 같은 성분 행이 여러 개면(멀티팩 등 505쌍) 가장 큰 값 하나로 정렬한다. 멀티팩은 실제보다 낮다. 파서가 구성품 구간을 나누면 합산으로 바꾼다(PLANNING.md "함량 표시 규칙").
         // 주 단위가 있는 성분(엽산·비타민 A 등)은 단위가 다른 값끼리 숫자로 비교하지 않는다.
@@ -108,20 +111,41 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
             // 성분 비교(ProductExploreRepository.salesTier)도 같은 규칙이다. 최신순에는 쓰지 않는다.
             ProductSearchSort.AMOUNT -> "$salesTier DESC, ${unitOrder(sortKey("a.daily_unit"))}${sortKey("a.daily_amount")} DESC NULLS LAST"
         }
-        val sql = """
+        // 수출용 제품(V14)은 어느 정렬이든 국내 제품 뒤다. 관련도순만 제품명 정확 일치를 그보다 앞에 둔다(exactFirst).
+        // 마지막 p.id DESC로 순서가 하나로 정해져서, 같은 ORDER BY를 두 번 써도 결과가 같다.
+        val orderBy = "ORDER BY ${exactFirst(cond, sort)}p.export_only, $order, p.id DESC"
+        val columns = "p.id, p.name, p.manufacturer, p.form, p.reported_on, p.basis_check, p.parse_status, p.brand_id, p.export_only, p.image_url, a.daily_amount, a.daily_unit"
+        // 함량순은 정렬에 함량이 필요해 걸린 제품 모두에 함량을 붙인다. 나머지 정렬은 한 페이지를 먼저 고르고 그 페이지에만 붙인다.
+        // 운영 복원본 "아연" 관련도순은 걸린 제품 12,503개 모두에 함량을 붙였다(2026-12-03 부하 테스트 EXPLAIN). 쿼리 시간이 줄어든 것은
+        // 대부분 아래 건수 합치기 덕분이고(약 350ms → 186ms), 이 변경은 함량 조회 수를 12,503번에서 한 페이지(20번)로 줄인다.
+        val sql = if (sort == ProductSearchSort.AMOUNT) {
+            """
             ${hits(cond)}
-            SELECT p.id, p.name, p.manufacturer, p.form, p.reported_on, p.basis_check, p.parse_status, p.brand_id, p.export_only, p.image_url, a.daily_amount, a.daily_unit
-            FROM hit p
+            SELECT $columns, count(*) OVER () AS total_count FROM hit p
             $amount
-            -- 수출용 제품(V14)은 어느 정렬이든 국내 제품 뒤다. 관련도순만 제품명 정확 일치를 그보다 앞에 둔다(exactFirst).
-            ORDER BY ${exactFirst(cond, sort)}p.export_only, $order, p.id DESC
+            $orderBy
             LIMIT :limit OFFSET :offset
-        """
-        return params(jdbc.sql(sql), cond)
+            """
+        } else {
+            """
+            ${hits(cond)}
+            SELECT $columns, p.total_count
+            FROM (SELECT *, count(*) OVER () AS total_count FROM hit p $orderBy LIMIT :limit OFFSET :offset) p
+            $amount
+            $orderBy
+            """
+        }
+        // 전체 건수는 목록 행마다 붙여(count(*) OVER) 같은 CTE를 두 번 돌리지 않는다. 검색 CTE가 DB 시간의 63%였고
+        // 목록과 건수가 같은 CTE를 따로 돌렸다(2026-12-03 부하 테스트 pg_stat_statements).
+        val totals = mutableListOf<Long>()
+        val rows = params(jdbc.sql(sql), cond)
             .param("limit", limit)
             .param("offset", offset)
-            .query { rs, _ -> rs.toRow() }
+            .query { rs, _ -> totals += rs.getLong("total_count"); rs.toRow() }
             .list()
+        // 마지막 페이지를 넘어 행이 없으면 건수도 함께 사라지므로 그때만 따로 센다.
+        val totalCount = totals.firstOrNull() ?: if (offset > 0) count(cond) else 0
+        return ProductSearchPage(rows, totalCount)
     }
 
     private fun marketFilter(cond: ProductSearchCondition) = when (cond.market) {
@@ -164,7 +188,7 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
     private fun similarity(cond: ProductSearchCondition) =
         if (cond.brandId != null) "CASE WHEN p.brand_id = :brandId THEN 1 ELSE word_similarity(:q, p.name) END" else "word_similarity(:q, p.name)"
 
-    fun count(cond: ProductSearchCondition): Long =
+    private fun count(cond: ProductSearchCondition): Long =
         params(jdbc.sql("${hits(cond)} SELECT count(*) FROM hit"), cond).query(Long::class.java).single()
 
     // 검색에 걸린 제품과 걸린 정도(match_rank). 여러 경로로 걸리면 가장 높은 값 한 줄로 합친다.
