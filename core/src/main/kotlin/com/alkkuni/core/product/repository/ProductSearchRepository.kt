@@ -108,15 +108,29 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
             // 성분 비교(ProductExploreRepository.salesTier)도 같은 규칙이다. 최신순에는 쓰지 않는다.
             ProductSearchSort.AMOUNT -> "$salesTier DESC, ${unitOrder(sortKey("a.daily_unit"))}${sortKey("a.daily_amount")} DESC NULLS LAST"
         }
-        val sql = """
+        // 수출용 제품(V14)은 어느 정렬이든 국내 제품 뒤다. 관련도순만 제품명 정확 일치를 그보다 앞에 둔다(exactFirst).
+        // 마지막 p.id DESC로 순서가 하나로 정해져서, 같은 ORDER BY를 두 번 써도 결과가 같다.
+        val orderBy = "ORDER BY ${exactFirst(cond, sort)}p.export_only, $order, p.id DESC"
+        val columns = "p.id, p.name, p.manufacturer, p.form, p.reported_on, p.basis_check, p.parse_status, p.brand_id, p.export_only, p.image_url, a.daily_amount, a.daily_unit"
+        // 함량순은 정렬에 함량이 필요해 걸린 제품 모두에 함량을 붙인다. 나머지 정렬은 한 페이지를 먼저 고르고 그 페이지에만 붙인다.
+        // 운영 복원본 "아연" 관련도순에서 걸린 제품 12,503개 모두에 함량을 붙이느라 245ms 중 약 130ms를 썼다(2026-12-03 부하 테스트 EXPLAIN).
+        val sql = if (sort == ProductSearchSort.AMOUNT) {
+            """
             ${hits(cond)}
-            SELECT p.id, p.name, p.manufacturer, p.form, p.reported_on, p.basis_check, p.parse_status, p.brand_id, p.export_only, p.image_url, a.daily_amount, a.daily_unit
-            FROM hit p
+            SELECT $columns FROM hit p
             $amount
-            -- 수출용 제품(V14)은 어느 정렬이든 국내 제품 뒤다. 관련도순만 제품명 정확 일치를 그보다 앞에 둔다(exactFirst).
-            ORDER BY ${exactFirst(cond, sort)}p.export_only, $order, p.id DESC
+            $orderBy
             LIMIT :limit OFFSET :offset
-        """
+            """
+        } else {
+            """
+            ${hits(cond)}
+            SELECT $columns
+            FROM (SELECT * FROM hit p $orderBy LIMIT :limit OFFSET :offset) p
+            $amount
+            $orderBy
+            """
+        }
         return params(jdbc.sql(sql), cond)
             .param("limit", limit)
             .param("offset", offset)
