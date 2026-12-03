@@ -239,6 +239,11 @@ class ProductSearchApiTest(
             jsonPath("$.data.totalCount") { value(3) }
             jsonPath("$.data.items.length()") { value(1) }
         }
+        // 마지막 페이지를 넘어 빈 페이지여도 전체 건수는 그대로다. 건수를 목록 행에 붙여 가져오므로 행이 없을 때를 따로 지킨다.
+        mvc.get("/api/products") { param("q", "아연"); param("size", "2"); param("page", "5") }.andExpect {
+            jsonPath("$.data.totalCount") { value(3) }
+            jsonPath("$.data.items.length()") { value(0) }
+        }
     }
 
     @Test

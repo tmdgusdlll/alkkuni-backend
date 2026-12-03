@@ -65,6 +65,9 @@ data class ProductSearchRow(
     val imageUrl: String?,
 )
 
+// 검색 결과 한 페이지와 조건에 걸린 전체 건수.
+data class ProductSearchPage(val rows: List<ProductSearchRow>, val totalCount: Long)
+
 /**
  * 제품 검색. pg_trgm 유사도(`<%`, word_similarity)는 JPQL로 쓸 수 없어 네이티브 SQL로 둔다.
  * 원료 품목과 삭제된 제품은 뺀다.
@@ -72,7 +75,7 @@ data class ProductSearchRow(
 @Repository
 class ProductSearchRepository(private val jdbc: JdbcClient) {
 
-    fun search(cond: ProductSearchCondition, sort: ProductSearchSort, offset: Long, limit: Int): List<ProductSearchRow> {
+    fun search(cond: ProductSearchCondition, sort: ProductSearchSort, offset: Long, limit: Int): ProductSearchPage {
         require(sort != ProductSearchSort.AMOUNT || cond.ingredientId != null) { "함량순은 성분 검색에서만" }
         // ponytail: 같은 제품에 같은 성분 행이 여러 개면(멀티팩 등 505쌍) 가장 큰 값 하나로 정렬한다. 멀티팩은 실제보다 낮다. 파서가 구성품 구간을 나누면 합산으로 바꾼다(PLANNING.md "함량 표시 규칙").
         // 주 단위가 있는 성분(엽산·비타민 A 등)은 단위가 다른 값끼리 숫자로 비교하지 않는다.
@@ -117,7 +120,7 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
         val sql = if (sort == ProductSearchSort.AMOUNT) {
             """
             ${hits(cond)}
-            SELECT $columns FROM hit p
+            SELECT $columns, count(*) OVER () AS total_count FROM hit p
             $amount
             $orderBy
             LIMIT :limit OFFSET :offset
@@ -125,17 +128,23 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
         } else {
             """
             ${hits(cond)}
-            SELECT $columns
-            FROM (SELECT * FROM hit p $orderBy LIMIT :limit OFFSET :offset) p
+            SELECT $columns, p.total_count
+            FROM (SELECT *, count(*) OVER () AS total_count FROM hit p $orderBy LIMIT :limit OFFSET :offset) p
             $amount
             $orderBy
             """
         }
-        return params(jdbc.sql(sql), cond)
+        // 전체 건수는 목록 행마다 붙여(count(*) OVER) 같은 CTE를 두 번 돌리지 않는다. 검색 CTE가 DB 시간의 63%였고
+        // 목록과 건수가 같은 CTE를 따로 돌렸다(2026-12-03 부하 테스트 pg_stat_statements).
+        val totals = mutableListOf<Long>()
+        val rows = params(jdbc.sql(sql), cond)
             .param("limit", limit)
             .param("offset", offset)
-            .query { rs, _ -> rs.toRow() }
+            .query { rs, _ -> totals += rs.getLong("total_count"); rs.toRow() }
             .list()
+        // 마지막 페이지를 넘어 행이 없으면 건수도 함께 사라지므로 그때만 따로 센다.
+        val totalCount = totals.firstOrNull() ?: if (offset > 0) count(cond) else 0
+        return ProductSearchPage(rows, totalCount)
     }
 
     private fun marketFilter(cond: ProductSearchCondition) = when (cond.market) {
@@ -178,7 +187,7 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
     private fun similarity(cond: ProductSearchCondition) =
         if (cond.brandId != null) "CASE WHEN p.brand_id = :brandId THEN 1 ELSE word_similarity(:q, p.name) END" else "word_similarity(:q, p.name)"
 
-    fun count(cond: ProductSearchCondition): Long =
+    private fun count(cond: ProductSearchCondition): Long =
         params(jdbc.sql("${hits(cond)} SELECT count(*) FROM hit"), cond).query(Long::class.java).single()
 
     // 검색에 걸린 제품과 걸린 정도(match_rank). 여러 경로로 걸리면 가장 높은 값 한 줄로 합친다.
