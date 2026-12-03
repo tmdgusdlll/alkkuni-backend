@@ -15,7 +15,10 @@ export const TEXT_QUERIES = ['홍삼', '유산균', '오메가3', '밀크씨슬'
 // 메인 카드 성분(프론트 app/page.tsx POPULAR). 메인 카드 요청은 ingredient=X&size=18&onSale=true다.
 export const MAIN_CARD_INGREDIENTS = ['아연', '비타민 D', '비타민 B6', 'EPA와 DHA의 합', '루테인', '비타민 C'];
 
-export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+// "30s"·"5m"만 쓴다(run.sh)
+const seconds = (d) => Number(d.slice(0, -1)) * (d.endsWith('m') ? 60 : 1);
+
+export const pick =(arr) => arr[Math.floor(Math.random() * arr.length)];
 export const randomId = () => 1 + Math.floor(Math.random() * MAX_ID);
 export const q = (s) => encodeURIComponent(s);
 
@@ -39,20 +42,26 @@ export function loadIngredients() {
 // 서버가 못 받아 VU가 모자라면 dropped_iterations로 따로 잡힌다.
 export function options(p95) {
   const rate = Number(__ENV.RATE || 1);
+  const duration = __ENV.DURATION || '30s';
+  const maxError = Number(__ENV.MAX_ERROR || 0.001);
+  // 보내지 못한 요청도 오류와 같은 비율까지만 허용한다. 없으면 서버가 포화돼 요청이 덜 나가도 남은 요청만으로 통과가 난다.
+  const planned = rate * seconds(duration);
   return {
     scenarios: {
       main: {
         executor: 'constant-arrival-rate',
         rate,
         timeUnit: '1s',
-        duration: __ENV.DURATION || '30s',
+        duration,
         preAllocatedVUs: Math.max(5, rate * 2),
-        maxVUs: Math.max(20, rate * 20),
+        // 상한 1000: 서버가 느려질 때 VU가 수천 개로 늘면 발생기(t4g.small)가 먼저 버티지 못한다. 넘친 요청은 dropped로 잡힌다
+        maxVUs: Math.min(1000, Math.max(20, rate * 20)),
       },
     },
     thresholds: {
       http_req_duration: [`p(95)<${p95}`],
-      http_req_failed: [`rate<${__ENV.MAX_ERROR || 0.001}`],
+      http_req_failed: [`rate<${maxError}`],
+      dropped_iterations: [`count<${Math.max(1, Math.floor(planned * maxError))}`],
     },
     summaryTrendStats: ['avg', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   };

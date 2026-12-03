@@ -4,6 +4,7 @@
 #   ./run.sh load-page | stress | batch <RPS> | crawler
 # 결과는 out/<단계>.json(요약)·.log(화면 출력)·.html(웹 대시보드 그래프)에 남는다.
 # 대상 Nginx는 limit_req를 뺀 설정이어야 한다(안 빼면 같은 IP라 429가 난다).
+# 설정 파일은 파일 단위 바인드 마운트라 sed -i(새 파일로 바꿔치기) 뒤엔 nginx를 다시 만들어야 반영된다(--force-recreate nginx).
 set -uo pipefail
 cd "$(dirname "$0")"
 mkdir -p out
@@ -30,8 +31,12 @@ case "${1:-}" in
     ;;
   # ② 스트레스: 3분마다 2배. p95 1초 또는 오류율 1%를 넘으면 멈춘다. 마지막으로 통과한 RPS가 한계다.
   stress)
+    # 99(기준 실패)만 한계로 본다. 그 밖의 코드(setup 실패·스크립트 오류·중단)는 한계가 아니라 실행 오류다.
     for r in 20 40 80 160 320; do
-      run "stress-$r" "$r" 3m api.js -e P95=1000 -e MAX_ERROR=0.01 || { echo "=== $r RPS에서 멈춤"; break; }
+      run "stress-$r" "$r" 3m api.js -e P95=1000 -e MAX_ERROR=0.01; code=$?
+      [ "$code" -eq 0 ] && continue
+      if [ "$code" -eq 99 ]; then echo "=== $r RPS에서 기준 실패로 멈춤(한계는 그 전 단계)"; else echo "=== $r RPS 실행 오류(종료 코드 $code). 한계로 기록하지 않는다" >&2; exit "$code"; fi
+      break
     done
     ;;
   # ③ 배치 동시 실행: ② 한계의 절반을 15분. 시작 뒤 대상 EC2에서 배치를 돌린다. cpus 제한 전후로 두 번(이름에 붙일 값을 2번째 인자로).

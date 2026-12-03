@@ -18,6 +18,8 @@ if (gcd(STRIDE, MAX_ID) !== 1) throw new Error(`MAX_ID ${MAX_ID}가 7919의 배�
 
 export default function () {
   const n = OFFSET + exec.scenario.iterationInTest;
+  // 한 바퀴를 넘으면 앞에서 부른 id가 다시 나와 캐시에 걸린다. 조용히 섞이지 않게 멈춘다
+  if (n >= MAX_ID) exec.test.abort(`요청 순번 ${n}이 MAX_ID ${MAX_ID}를 넘어 id가 겹친다. 단계 시간을 줄인다`);
   const id = Math.random() < 0.05 ? 9_000_000 + n : 1 + ((n * STRIDE) % MAX_ID);
   get(`/products/${id}`, 'crawl', { headers: { 'User-Agent': UA[n % 2] } });
 }
