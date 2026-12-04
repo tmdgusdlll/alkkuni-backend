@@ -116,8 +116,9 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
         val orderBy = "ORDER BY ${exactFirst(cond, sort)}p.export_only, $order, p.id DESC"
         val columns = "p.id, p.name, p.manufacturer, p.form, p.reported_on, p.basis_check, p.parse_status, p.brand_id, p.export_only, p.image_url, a.daily_amount, a.daily_unit"
         // 함량순은 정렬에 함량이 필요해 걸린 제품 모두에 함량을 붙인다. 나머지 정렬은 한 페이지를 먼저 고르고 그 페이지에만 붙인다.
-        // 운영 복원본 "아연" 관련도순은 걸린 제품 12,503개 모두에 함량을 붙였다(2026-12-03 부하 테스트 EXPLAIN). 쿼리 시간이 줄어든 것은
-        // 대부분 아래 건수 합치기 덕분이고(약 350ms → 186ms), 이 변경은 함량 조회 수를 12,503번에서 한 페이지(20번)로 줄인다.
+        // 운영 복원본 "아연" 관련도순은 걸린 제품 12,503개 모두에 함량을 붙였다. 이 변경으로 함량 조회가 12,503번에서 한 페이지(20번)가 되어
+        // 약 127ms, 아래 건수 합치기로 약 165ms가 줄었다(목록+건수 571ms → 203ms, 2026-12-04 EXPLAIN ANALYZE 5회 중앙값).
+        // 나머지 약 76ms는 따로 가르지 않았다. 실행마다 목록 쿼리 편차(389~453ms)와 정렬하는 행이 좁아진 몫으로 본다.
         val sql = if (sort == ProductSearchSort.AMOUNT) {
             """
             ${hits(cond)}
