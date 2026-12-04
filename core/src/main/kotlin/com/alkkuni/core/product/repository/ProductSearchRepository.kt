@@ -118,6 +118,7 @@ class ProductSearchRepository(private val jdbc: JdbcClient) {
         // 함량순은 정렬에 함량이 필요해 걸린 제품 모두에 함량을 붙인다. 나머지 정렬은 한 페이지를 먼저 고르고 그 페이지에만 붙인다.
         // 운영 복원본 "아연" 관련도순은 걸린 제품 12,503개 모두에 함량을 붙였다. 이 변경으로 함량 조회가 12,503번에서 한 페이지(20번)가 되어
         // 약 127ms, 아래 건수 합치기로 약 165ms가 줄었다(목록+건수 571ms → 203ms, 2026-12-04 EXPLAIN ANALYZE 5회 중앙값).
+        // 나머지 약 76ms는 따로 가르지 않았다. 실행마다 목록 쿼리 편차(389~453ms)와 정렬하는 행이 좁아진 몫으로 본다.
         val sql = if (sort == ProductSearchSort.AMOUNT) {
             """
             ${hits(cond)}
