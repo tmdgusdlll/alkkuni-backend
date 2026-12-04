@@ -29,10 +29,16 @@ case "${1:-}" in
     run "$1-10" 10 5m "$s"
     for i in 1 2 3; do run "$1-20-$i" 20 10m "$s"; done
     ;;
-  # ② 스트레스: 3분마다 2배. p95 1초 또는 오류율 1%를 넘으면 멈춘다. 마지막으로 통과한 RPS가 한계다.
+  # ② 스트레스: 20부터 5씩 3분. p95 1초 또는 오류율 1%를 넘으면 멈춘다. 마지막으로 통과한 RPS가 한계다.
+  # 2배씩 올리면 load에서 본 20 RPS 다음이 40이라 한계가 20~40 어디인지 모른다(2026-12-04 load-page 20 RPS p95 467ms).
+  # 앞 단계에서 쌓인 대기 요청·메모리가 다음 단계를 오염시키므로(1차 load-page), 단계마다 대상 EC2 api·web 재시작을 기다린다.
+  # 단계는 STRESS_RATES로 바꿀 수 있다(예: STRESS_RATES="40 45 50").
   stress)
     # 99(기준 실패)만 한계로 본다. 그 밖의 코드(setup 실패·스크립트 오류·중단)는 한계가 아니라 실행 오류다.
-    for r in 20 40 80 160 320; do
+    for r in ${STRESS_RATES:-20 25 30 35 40}; do
+      echo "=== 대상 EC2에서 재시작 후 Enter: docker restart alkkuni-api-1 alkkuni-web-web-1"
+      echo "    (api가 healthy, curl $BASE_URL/ 이 200이면 준비 끝. 쿨다운 겸 1분쯤 두고 누른다)"
+      read -r
       run "stress-$r" "$r" 3m api.js -e P95=1000 -e MAX_ERROR=0.01; code=$?
       [ "$code" -eq 0 ] && continue
       if [ "$code" -eq 99 ]; then echo "=== $r RPS에서 기준 실패로 멈춤(한계는 그 전 단계)"; else echo "=== $r RPS 실행 오류(종료 코드 $code). 한계로 기록하지 않는다" >&2; exit "$code"; fi
