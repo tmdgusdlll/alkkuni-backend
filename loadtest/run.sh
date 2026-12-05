@@ -14,6 +14,8 @@ K6=${K6:-k6}
 # 단계 하나: run <이름> <RPS> <시간> [추가 -e 옵션...]. k6 종료 코드를 그대로 돌려준다(99 = 통과 기준 실패).
 run() {
   local name=$1 rate=$2 dur=$3 script=$4; shift 4
+  # SEARCH_POOL(page.js 검색 주소 범위)을 넘기고 결과 이름에 붙인다. 안 붙이면 기본·wide 결과가 같은 out 파일을 덮어쓴다
+  if [ -n "${SEARCH_POOL:-}" ]; then name="$name-$SEARCH_POOL"; set -- -e SEARCH_POOL="$SEARCH_POOL" "$@"; fi
   echo "=== $name: ${rate} RPS × $dur ($(date '+%H:%M:%S'))"
   # 웹 대시보드: 실행 중엔 발생기 5665 포트(SSM 포트 포워딩으로 본다), 끝나면 그래프를 out/<단계>.html로 남긴다
   K6_WEB_DASHBOARD=true K6_WEB_DASHBOARD_EXPORT="out/$name.html" $K6 run -e BASE_URL="$BASE_URL" -e RATE="$rate" -e DURATION="$dur" "$@" \
