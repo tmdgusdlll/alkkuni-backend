@@ -11,7 +11,12 @@ spring:
         # api 연결에만 PostgreSQL JIT를 끈다(2026-11-17). 검색 쿼리 cost(약 16만)가 jit_above_cost(10만)를 넘어
         # 실행마다 LLVM 컴파일이 붙었고, 운영 t4g에서 컴파일만 약 115ms였다. api는 짧은 조회뿐이라 JIT로 얻는 게 없다.
         # DB 서버 설정이 아니라 접속 옵션이라 DB 재시작이 없고, 큰 쿼리를 도는 batch는 기본값(JIT 켬) 그대로다.
-        options: "-c jit=off"
+        # 병렬 쿼리도 api 연결에만 끈다(2026-12-05). 병렬 워커는 Docker 기본 /dev/shm(64MB)을 나눠 쓰는데, stress api
+        # 20·25 RPS에서 검색 쿼리가 동시에 병렬로 돌며 "could not resize shared memory segment ... No space left on device"로
+        # 500이 4건 났다. shm을 키우면 db mem_limit(512m) 안에서 같이 세져 OOM 위험이라 병렬을 끈다. CPU 2개에서 동시 요청이
+        # 많으면 한 쿼리가 프로세스 3개를 쓰는 병렬은 처리량에도 손해다. 대가(단건 7회 중앙값, 켬 2회 → 끔): 아연 관련도순
+        # 257·220 → 283ms, 함량순 274·221 → 302ms, 텍스트 검색 "멀티비타민" DB 25·26 → 51ms.
+        options: "-c jit=off -c max_parallel_workers_per_gather=0"
   jpa:
     # OSIV를 끈다(2026-12-05). 켜져 있으면 JPA 커넥션을 응답 직렬화가 끝날 때까지 쥔다.
     # 트랜잭션 밖에서 JPA 조회 뒤 JdbcClient를 쓰면 요청 하나가 커넥션 2개를 잡아, 동시 요청이 풀 크기를 넘을 때

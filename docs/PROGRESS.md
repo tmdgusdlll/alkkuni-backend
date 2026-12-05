@@ -115,7 +115,10 @@
         - 진행(2026-12-04): 검색 개선 전·후 쿼리 EXPLAIN 5회 중앙값 571ms → 203ms. `load-page` 재측정 5단계 모두 통과(p95 156/209/467·361·395ms, 오류 0, 재시작 0), DB 시간 82%가 검색, 최대 CPU db 136%·web 92%·api 87%. 결과는 노션 "1차 부하 테스트 결과"
         - 진행(2026-12-04~05): `stress api` 20 RPS p95 369ms·오류 0, **25 RPS 오류 91.36%(p95 60s, dropped 2,721)**. 원인은 DB CPU가 아니라 **커넥션 풀 교착**: 25 RPS 구간 api CPU 0~27%·db CPU 0~5%, `pg_stat_activity` 5초×12번 모두 idle 10·active 0(마지막 쿼리 brand_alias 조회), idle 시간 30초 주기(= Hikari connectionTimeout). 검색 요청이 JPA 별칭 조회로 커넥션 A를 OSIV 때문에 요청 끝까지 쥔 채, 트랜잭션 없는 JdbcClient 검색 쿼리가 커넥션 B를 기다린다. 동시 요청이 풀 크기(10)를 넘으면 멈춘다. 노션 "25 RPS에서 CPU가 노는데 요청이 멈춘 이유"
         - 진행(2026-12-05, `fix/connection-deadlock`): 재현 테스트 `ProductSearchConnectionTest`(풀 1개, connectionTimeout 250ms, 검색 1회)가 수정 전 `active=1, idle=0` 타임아웃으로 실패. api 조회 서비스 4개에 `@Transactional(readOnly = true)`만 붙이자 OSIV를 켠 채로 통과(커밋을 나눔). 이어서 `spring.jpa.open-in-view: false`, 전체 빌드 통과(엔티티에 연관관계 매핑이 없어 지연 로딩 예외 자리 없음)
-        - [ ] 다음: PR 머지 → 테스트용 EC2 `stress api`·`stress page` 재측정 → `batch`·`crawler`
+        - 진행(2026-12-05, PR #74 머지 뒤 `stress api` 재측정): 교착 해소. 25 RPS 오류 91.36% → 0.06%, Hikari 타임아웃 0, `pg_stat_activity` active 0~17(10 초과분은 parallel worker). 25 RPS는 p95 1.52s로 기준 실패 → 새 병목은 DB CPU(104~158%, 상위 쿼리 4개 모두 검색). 20 RPS p95 484ms(수정 전 369ms, 1회라 반복 필요). 결과는 노션 "25 RPS에서 CPU가 노는데…" 📊 결과
+        - 진행(2026-12-05, PR #75): 위 측정의 500 4건(20 RPS 1·25 RPS 3)은 병렬 워커가 Docker 기본 `/dev/shm` 64MB를 넘긴 `could not resize shared memory segment`. shm을 키우면 db `mem_limit` 512m 안에서 같이 세져 OOM 위험이라, JIT처럼 api 접속 옵션에 `max_parallel_workers_per_gather=0`(batch는 그대로). 단건 7회 중앙값 켬(2회)→끔: 아연 관련도순 257·220→283ms, 함량순 274·221→302ms, "멀티비타민" DB 25·26→51ms
+        - [ ] 다음: PR 머지 → `stress api` 재측정(500 0건, 25 RPS p95 변화) → `stress page` → `batch`·`crawler`
+        - [ ] batch 연결은 병렬 쿼리를 그대로 둬 같은 `/dev/shm` 64MB를 쓴다(PR #75 리뷰). `batch` 동시 실행 단계에서 db 로그에 `could not resize shared memory segment`가 나는지 보고, 나면 batch 접속 옵션도 낮추거나 db `shm_size`+`mem_limit`를 함께 올린다
       - [ ] 통과 기준(2026-12-01 확정): 20 RPS에서 p95 < 500ms·오류율 < 0.1%, 배치 중 타임아웃 0회·p95가 배치 없을 때의 2배 이내
       - [ ] 측정 뒤: 페이지 시나리오에서 web CPU가 먼저 한계면 페이지 CloudFront 캐시 + 프론트 배포 때 무효화를 개선 작업으로 올리고 전후를 잰다(PLANNING "배포" 페이지 캐시 항목). 배치 `cpus` 제한 보류 건도 배치 동시 실행 전후 표로 닫는다
     - [ ] 소크 테스트(1시간, 메모리 추세·CPU 크레딧): 이번엔 빼고 시간 날 때 따로 한다(2026-12-01 사용자)
@@ -239,6 +242,12 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-05 (커넥션 교착 수정 PR #74, 재측정, 병렬 쿼리 공유 메모리 부족 PR #75)
+- PR #74: 재현 테스트(풀 1개 + 검색 1회)로 교착을 매번 재현했다. 조회 서비스 트랜잭션만으로(OSIV 켠 채) 풀리는 것을 먼저 커밋으로 증명하고 OSIV를 껐다. 리뷰 반영으로 OSIV를 켠 `@Nested` 케이스를 더해, 트랜잭션을 빼면 그 케이스만 실패한다.
+- 대상 EC2 compose는 `compose.prod.yaml`이라 `docker compose -f compose.prod.yaml`이 필요하다(빠지면 "no such service: api").
+- `stress api` 재측정: 25 RPS가 "멈춤"에서 "느림"으로 바뀌었다(오류 0.06%, p95 1.52s). `pg_stat_activity`를 셀 때 `backend_type`으로 나눠야 한다. 병렬 워커가 섞여 active가 풀 크기보다 커 보인다.
+- 500 4건의 `DataAccessResourceFailureException`은 `/dev/shm` 부족(SQLSTATE 53100)이었다. 교착 때는 쿼리가 DB에 거의 안 가 드러나지 않았고, 운영 DB도 같은 compose라 같은 위험이 있다. 병렬 켬/끔은 `ALTER ROLE ... SET`+api 재시작으로 켬→끔→켬 순서로 쟀고 끝에 원복을 확인했다.
 
 ### 2026-12-04~05 (부하 테스트 재측정, stress 스크립트, 커넥션 교착 원인 확정, PR #73)
 - 검색 개선 전·후 쿼리를 테스트용 EC2에서 `EXPLAIN (ANALYZE, BUFFERS)` 5회씩: "아연" 관련도순 1페이지 목록+건수 571.1ms → 203.2ms(중앙값). 개선 전 목록 실행 계획에서 함량 LATERAL 12,503번이 약 127ms(Nested Loop 311.8 − 입력 184.8ms), 건수 쿼리 제거가 약 165ms. 처음 기록한 350→186ms(1회 + 건수 추정)는 정정했다.
