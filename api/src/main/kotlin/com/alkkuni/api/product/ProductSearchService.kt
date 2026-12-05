@@ -16,8 +16,9 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 @Service
-// JPA 조회와 JdbcClient 검색 쿼리가 한 커넥션을 쓰게 묶는다. 트랜잭션이 없으면 JdbcClient가 커넥션을 하나 더 받아
-// 동시 요청이 풀 크기를 넘을 때 교착이 난다(2026-12-05 stress api 25 RPS, ProductSearchConnectionTest).
+// JPA 조회와 JdbcClient 검색 쿼리가 한 커넥션을 쓰게 묶는다. OSIV가 켜져 있던 때는 JPA 커넥션을 쥔 채
+// JdbcClient가 커넥션을 하나 더 받아, 동시 요청이 풀 크기를 넘으면 교착이 났다(2026-12-05 stress api 25 RPS).
+// 지금은 OSIV도 꺼서 둘 중 하나만 있어도 교착은 안 난다. 이 트랜잭션은 OSIV가 다시 켜져도 막는 방어선이다(ProductSearchConnectionTest).
 @Transactional(readOnly = true)
 class ProductSearchService(
     private val searchRepository: ProductSearchRepository,
