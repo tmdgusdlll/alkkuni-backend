@@ -113,6 +113,9 @@
       - [ ] 측정(2026-12-03 하루에 진행): `run.sh load-api`·`load-page`(5·10 RPS 각 5분, 20 RPS 10분 3회) → `stress api`·`stress page`(20 RPS부터 5씩 40까지 3분, 단계마다 api·web 재시작을 기다림. 백엔드 한계와 사용자가 겪는 한계를 따로 잰다. 2026-12-04 변경) → `batch <한계의 절반>` 15분 × `cpus` 제한 전후 → 컨테이너 재시작 뒤 `crawler`(1·2·5 RPS 각 15분, 10 RPS 30분, 20 RPS 15분)
         - 진행(2026-12-03): `load-api` 개선 전(20 RPS 붕괴, 작업 로그)과 검색 개선 뒤 재측정(PR #72, 20 RPS 통과) 끝. `load-page`는 1차가 앞 단계 영향·web 재시작으로 오염돼 다시 잰다. `stress`는 개선 뒤 20 RPS에서 db CPU 98%라 2배씩 올리면 거칠어, 단계를 잘게 나누고 단계 사이 재시작을 넣고 돌린다
         - 진행(2026-12-04): 검색 개선 전·후 쿼리 EXPLAIN 5회 중앙값 571ms → 203ms. `load-page` 재측정 5단계 모두 통과(p95 156/209/467·361·395ms, 오류 0, 재시작 0), DB 시간 82%가 검색, 최대 CPU db 136%·web 92%·api 87%. 결과는 노션 "1차 부하 테스트 결과"
+        - 진행(2026-12-04~05): `stress api` 20 RPS p95 369ms·오류 0, **25 RPS 오류 91.36%(p95 60s, dropped 2,721)**. 원인은 DB CPU가 아니라 **커넥션 풀 교착**: 25 RPS 구간 api CPU 0~27%·db CPU 0~5%, `pg_stat_activity` 5초×12번 모두 idle 10·active 0(마지막 쿼리 brand_alias 조회), idle 시간 30초 주기(= Hikari connectionTimeout). 검색 요청이 JPA 별칭 조회로 커넥션 A를 OSIV 때문에 요청 끝까지 쥔 채, 트랜잭션 없는 JdbcClient 검색 쿼리가 커넥션 B를 기다린다. 동시 요청이 풀 크기(10)를 넘으면 멈춘다. 노션 "25 RPS에서 CPU가 노는데 요청이 멈춘 이유"
+        - 진행(2026-12-05, `fix/connection-deadlock`): 재현 테스트 `ProductSearchConnectionTest`(풀 1개, connectionTimeout 250ms, 검색 1회)가 수정 전 `active=1, idle=0` 타임아웃으로 실패. api 조회 서비스 4개에 `@Transactional(readOnly = true)`만 붙이자 OSIV를 켠 채로 통과(커밋을 나눔). 이어서 `spring.jpa.open-in-view: false`, 전체 빌드 통과(엔티티에 연관관계 매핑이 없어 지연 로딩 예외 자리 없음)
+        - [ ] 다음: PR 머지 → 테스트용 EC2 `stress api`·`stress page` 재측정 → `batch`·`crawler`
       - [ ] 통과 기준(2026-12-01 확정): 20 RPS에서 p95 < 500ms·오류율 < 0.1%, 배치 중 타임아웃 0회·p95가 배치 없을 때의 2배 이내
       - [ ] 측정 뒤: 페이지 시나리오에서 web CPU가 먼저 한계면 페이지 CloudFront 캐시 + 프론트 배포 때 무효화를 개선 작업으로 올리고 전후를 잰다(PLANNING "배포" 페이지 캐시 항목). 배치 `cpus` 제한 보류 건도 배치 동시 실행 전후 표로 닫는다
     - [ ] 소크 테스트(1시간, 메모리 추세·CPU 크레딧): 이번엔 빼고 시간 날 때 따로 한다(2026-12-01 사용자)
@@ -236,6 +239,14 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-04~05 (부하 테스트 재측정, stress 스크립트, 커넥션 교착 원인 확정, PR #73)
+- 검색 개선 전·후 쿼리를 테스트용 EC2에서 `EXPLAIN (ANALYZE, BUFFERS)` 5회씩: "아연" 관련도순 1페이지 목록+건수 571.1ms → 203.2ms(중앙값). 개선 전 목록 실행 계획에서 함량 LATERAL 12,503번이 약 127ms(Nested Loop 311.8 − 입력 184.8ms), 건수 쿼리 제거가 약 165ms. 처음 기록한 350→186ms(1회 + 건수 추정)는 정정했다.
+- `load-page` 재측정(깨끗한 상태): 5/10/20×3 RPS p95 156/209/467·361·395ms, 오류 0, 재시작 0. 최대 CPU db 136%·web 92%·api 87%(CPU 2개 = 200%), 메모리 합 약 1.1GB. DB 시간 82%가 검색 쿼리.
+- PR #73: `./run.sh stress [api|page]`를 20·25·30·35·40 RPS 각 3분으로 바꾸고, 단계마다 대상 EC2 api·web 재시작을 Enter로 기다린다(앞 단계 오염 방지). 입력이 터미널이 아니면 시작하지 않고, 모든 단계 통과·첫 단계 실패 때 한계를 잘못 적지 않게 안내한다.
+- `stress api`: 20 RPS 통과, 25 RPS에서 오류 91.36%. 처음엔 load-api의 DB CPU 98%를 보고 DB 포화로 봤지만, 시간대별 docker stats에서 25 RPS 구간 api·db CPU가 거의 0이었고 `pg_stat_activity`가 idle 10·active 0이었다. OSIV(설정 없음 = 기본 켜짐)로 Spring 7.0.10이 Hibernate에 `DELAYED_ACQUISITION_AND_HOLD`를 넘겨 JPA 커넥션을 요청 끝까지 쥐고, `ProductSearchService`에 트랜잭션이 없어 `ProductSearchRepository`(JdbcClient)가 커넥션을 하나 더 받는다. 동시 10개를 넘으면 교착이다. JdbcClient를 쓰는 api 경로는 검색뿐이다.
+- 1차(개선 전 20 RPS)의 "OSIV 아님, 커넥션 풀은 결과" 판단도 같은 교착이었을 가능성이 크다(그때는 pg_stat_activity를 안 봐 확정 못 함). 풀 고갈 로그가 나오면 커넥션이 실제로 쿼리를 돌리는지(active/idle)부터 본다.
+- 과부하가 끝나면 재시작 없이 회복했다(1차는 OOM으로 재시작). 커넥션 풀을 늘리는 안은 교착이 나는 동시 요청 수만 늦추므로 기각했다.
 
 ### 2026-12-03 (검색 목록 쿼리 개선, 부하 테스트 원인 분석, PR #72)
 - 1차 부하 테스트(API 시나리오): 5 RPS p95 354ms, 10 RPS 500.2ms, 20 RPS에서 오류율 92~100%로 무너지고 web 5번·api 1번 cgroup OOM으로 재시작했다. api 로그에 Hikari `active=10, idle=0, waiting=199`, Nginx 타임아웃 1,612건. 2·3회차와 페이지 5 RPS는 앞 단계 영향을 받은 값이라 버렸다(`run.sh`가 단계 사이에 쉬지 않는다).
