@@ -224,6 +224,30 @@ class ProductDetailApiTest(
         }
     }
 
+    @Test
+    fun `sitemap 목록은 검색에 나오는 판매 추정 제품의 id만 낸다`() {
+        fun sale(id: Long, qty: Long? = 10, intake: String? = "1일 1회", exportOnly: Boolean = false, raw: Boolean = false) =
+            jdbc.update(
+                "UPDATE product SET production_qty = ?, intake_method = ?, export_only = ?, raw_material = ? WHERE id = ?",
+                qty, intake, exportOnly, raw, id,
+            )
+        val a = product("판매 A").also { sale(it) }
+        product("생산 0").also { sale(it, qty = 0) }
+        product("실적 없음").also { sale(it, qty = null) }
+        product("섭취방법 없음").also { sale(it, intake = null) }
+        product("섭취방법 빈칸").also { sale(it, intake = " ") }
+        product("수출 전용").also { sale(it, exportOnly = true) }
+        product("원료").also { sale(it, raw = true) }
+        product("삭제된 제품", status = "DELETED").also { sale(it) }
+        val b = product("판매 B").also { sale(it) }
+
+        mvc.get("/api/products/sitemap").andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "max-age=60, public") }
+            jsonPath("$.data") { value(contains(a.toInt(), b.toInt())) }
+        }
+    }
+
     private fun setImage(productId: Long, url: String) {
         jdbc.update("UPDATE product SET image_url = ? WHERE id = ?", url, productId)
     }

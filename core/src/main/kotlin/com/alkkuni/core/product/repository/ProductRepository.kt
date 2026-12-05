@@ -17,4 +17,16 @@ interface ProductRepository : JpaRepository<Product, Long>, KotlinJdslJpqlExecut
 
     // 메인 통계의 수록 제품 수. 검색·목록과 같은 조건(ACTIVE, 원료 제외, 국내·수출 모두)으로 센다.
     fun countByStatusAndRawMaterialFalse(status: ProductStatus): Long
+
+    // sitemap에 넣을 제품 id. 검색·목록에 나오는 제품(ACTIVE, 원료 제외) 중 판매 추정(Product.productionQty 주석)만 고른다.
+    // 섭취방법이 NULL이면 trim 비교가 NULL이라 빠진다.
+    @Query(
+        """
+        SELECT p.id FROM Product p
+        WHERE p.status = com.alkkuni.core.product.enums.ProductStatus.ACTIVE AND p.rawMaterial = false
+          AND p.productionQty > 0 AND p.exportOnly = false AND trim(p.intakeMethod) <> ''
+        ORDER BY p.id
+        """,
+    )
+    fun findOnSaleIds(): List<Long>
 }

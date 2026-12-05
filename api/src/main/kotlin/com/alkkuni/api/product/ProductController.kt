@@ -2,6 +2,7 @@ package com.alkkuni.api.product
 
 import com.alkkuni.api.common.ApiResponse
 import com.alkkuni.api.common.PUBLIC_CACHE
+import com.alkkuni.core.product.repository.ProductRepository
 import jakarta.validation.constraints.DecimalMax
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -23,6 +24,7 @@ class ProductController(
     private val compareService: ProductCompareService,
     private val detailService: ProductDetailService,
     private val exploreService: ProductExploreService,
+    private val productRepository: ProductRepository,
 ) {
 
     // 공개 조회라 성공 응답만 60초 캐시한다(PLANNING.md "캐시"). 에러 응답은 GlobalExceptionHandler가 만들어 헤더가 붙지 않는다.
@@ -72,7 +74,15 @@ class ProductController(
             .cacheControl(PUBLIC_CACHE)
             .body(ApiResponse.ok(exploreService.explore(ingredient.orEmpty(), category, exclude.orEmpty(), form.orEmpty(), brand.orEmpty(), min, max, meetsReference, market, onSale, sort, page, size)))
 
-    // 숫자가 아닌 id는 타입 변환 실패로 400이 된다. /compare·/explore는 리터럴 경로라 이 매핑보다 먼저 잡힌다.
+    // 프론트 sitemap.xml에 넣을 제품 id(판매 추정 제품만, 1만여 개). 검색 엔진에 처음 알릴 상세 페이지를 고른다.
+    // ponytail: 한 번에 다 준다. sitemap 한 파일 한도(5만 URL)를 넘기면 페이지를 나눈다.
+    @GetMapping("/sitemap")
+    fun sitemap(): ResponseEntity<ApiResponse<List<Long>>> =
+        ResponseEntity.ok()
+            .cacheControl(PUBLIC_CACHE)
+            .body(ApiResponse.ok(productRepository.findOnSaleIds()))
+
+    // 숫자가 아닌 id는 타입 변환 실패로 400이 된다. /compare·/explore·/sitemap은 리터럴 경로라 이 매핑보다 먼저 잡힌다.
     @GetMapping("/{id}")
     fun detail(@PathVariable id: Long): ResponseEntity<ApiResponse<ProductDetailResponse>> =
         ResponseEntity.ok()
