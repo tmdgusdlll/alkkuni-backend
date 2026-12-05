@@ -16,9 +16,11 @@ import com.alkkuni.core.product.repository.ProductExploreRepository
 import com.alkkuni.core.product.repository.ProductExploreSort
 import com.alkkuni.core.product.repository.ProductMarket
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 
 @Service
+@Transactional(readOnly = true)
 class ProductExploreService(
     private val exploreRepository: ProductExploreRepository,
     private val ingredientRepository: IngredientRepository,

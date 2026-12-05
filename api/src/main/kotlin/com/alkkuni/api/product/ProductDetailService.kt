@@ -16,8 +16,10 @@ import com.alkkuni.core.recall.entity.Recall
 import com.alkkuni.core.recall.repository.RecallRepository
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
+@Transactional(readOnly = true)
 class ProductDetailService(
     private val productRepository: ProductRepository,
     private val productIngredientRepository: ProductIngredientRepository,

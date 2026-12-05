@@ -13,8 +13,12 @@ import com.alkkuni.core.product.repository.ProductSearchCondition
 import com.alkkuni.core.product.repository.ProductSearchRepository
 import com.alkkuni.core.product.repository.ProductSearchSort
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
+// JPA 조회와 JdbcClient 검색 쿼리가 한 커넥션을 쓰게 묶는다. 트랜잭션이 없으면 JdbcClient가 커넥션을 하나 더 받아
+// 동시 요청이 풀 크기를 넘을 때 교착이 난다(2026-12-05 stress api 25 RPS, ProductSearchConnectionTest).
+@Transactional(readOnly = true)
 class ProductSearchService(
     private val searchRepository: ProductSearchRepository,
     private val ingredientRepository: IngredientRepository,

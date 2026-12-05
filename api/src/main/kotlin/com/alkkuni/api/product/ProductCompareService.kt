@@ -13,8 +13,10 @@ import com.alkkuni.core.product.repository.ProductCategoryRepository
 import com.alkkuni.core.product.repository.ProductIngredientRepository
 import com.alkkuni.core.product.repository.ProductRepository
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
+@Transactional(readOnly = true)
 class ProductCompareService(
     private val productRepository: ProductRepository,
     private val productIngredientRepository: ProductIngredientRepository,
