@@ -225,7 +225,7 @@ class ProductDetailApiTest(
     }
 
     @Test
-    fun `sitemap 목록은 검색에 나오는 판매 추정 제품의 id만 낸다`() {
+    fun `sitemap 목록은 검색에 나오는 제품 중 판매 추정이거나 상세 구매 링크가 있는 제품의 id만 낸다`() {
         fun sale(id: Long, qty: Long? = 10, intake: String? = "1일 1회", exportOnly: Boolean = false, raw: Boolean = false) =
             jdbc.update(
                 "UPDATE product SET production_qty = ?, intake_method = ?, export_only = ?, raw_material = ? WHERE id = ?",
@@ -240,11 +240,15 @@ class ProductDetailApiTest(
         product("원료").also { sale(it, raw = true) }
         product("삭제된 제품", status = "DELETED").also { sale(it) }
         val b = product("판매 B").also { sale(it) }
+        // 구매 링크: 상세 링크만 판매처를 확인한 근거다. 수출 전용은 링크가 있어도 뺀다
+        val linked = product("실적 없음·상세 링크").also { sale(it, qty = null); link(it, "DETAIL", "https://a.example/1", "2026-11-20") }
+        product("실적 없음·검색 링크").also { sale(it, qty = null); link(it, "SEARCH", "https://a.example/2", "2026-11-20") }
+        product("수출 전용·상세 링크").also { sale(it, exportOnly = true); link(it, "DETAIL", "https://a.example/3", "2026-11-20") }
 
         mvc.get("/api/products/sitemap").andExpect {
             status { isOk() }
             header { string("Cache-Control", "max-age=60, public") }
-            jsonPath("$.data") { value(contains(a.toInt(), b.toInt())) }
+            jsonPath("$.data") { value(contains(a.toInt(), b.toInt(), linked.toInt())) }
         }
     }
 

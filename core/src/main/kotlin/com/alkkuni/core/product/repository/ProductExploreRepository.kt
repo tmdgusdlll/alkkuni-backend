@@ -170,6 +170,7 @@ class ProductExploreRepository(
             ProductMarket.EXPORT -> path(Product::exportOnly).eq(true)
         },
         // 구매 링크가 있으면 판매처를 확인한 제품이라 판매 추정이 아니어도 낸다.
+        // sitemap 목록(ProductRepository.findOnSaleIds)도 같은 조건이다(둘을 같이 고친다).
         if (cond.onSale) {
             and(
                 path(Product::exportOnly).eq(false),

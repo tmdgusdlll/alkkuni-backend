@@ -74,8 +74,9 @@ class ProductController(
             .cacheControl(PUBLIC_CACHE)
             .body(ApiResponse.ok(exploreService.explore(ingredient.orEmpty(), category, exclude.orEmpty(), form.orEmpty(), brand.orEmpty(), min, max, meetsReference, market, onSale, sort, page, size)))
 
-    // 프론트 sitemap.xml에 넣을 제품 id(판매 추정 제품만, 1만여 개). 검색 엔진에 처음 알릴 상세 페이지를 고른다.
-    // ponytail: 한 번에 다 준다. sitemap 한 파일 한도(5만 URL)를 넘기면 페이지를 나눈다.
+    // 프론트 sitemap.xml에 넣을 제품 id(판매 중으로 보는 제품만, 1만여 개). 검색 엔진에 처음 알릴 상세 페이지를 고른다.
+    // ponytail: 한 번에 다 준다. sitemap 한 파일 한도가 5만 URL이라, 전체 제품으로 넓힐 때 페이지를 나눈다(PROGRESS "다음 할 일").
+    // 응답은 숫자 배열이다. 수정일 같은 값이 필요해지면 이 모양을 바꾸지 말고 새 엔드포인트로 더한다(프론트가 숫자로 읽는다).
     @GetMapping("/sitemap")
     fun sitemap(): ResponseEntity<ApiResponse<List<Long>>> =
         ResponseEntity.ok()
