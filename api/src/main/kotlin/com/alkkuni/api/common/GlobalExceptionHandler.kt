@@ -6,6 +6,8 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatusCode
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.core.AuthenticationException
 import org.springframework.validation.FieldError
 import org.springframework.validation.ObjectError
 import org.springframework.validation.method.ParameterErrors
@@ -46,7 +48,17 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
     fun handleApi(ex: ApiException): ResponseEntity<ApiResponse<Nothing>> =
         ResponseEntity.status(ex.code.status).body(ApiResponse.error(ex.code, ex.details))
 
-    // ponytail: @ResponseStatus 예외·Spring Security 예외도 여기서 500이 된다. 인증(3단계)을 넣을 때 따로 처리한다.
+    // 컨트롤러·서비스 안에서 난 Spring Security 예외(@PreAuthorize 등). 아래 Exception 처리에 잡혀 500이 되지 않게 먼저 받는다.
+    // 필터 단계(URL 규칙·CSRF)에서 난 것은 여기를 거치지 않고 SecurityConfig의 진입점·거부 처리기가 같은 형식으로 응답한다.
+    @ExceptionHandler(AccessDeniedException::class)
+    fun handleAccessDenied(): ResponseEntity<ApiResponse<Nothing>> =
+        ResponseEntity.status(ErrorCode.FORBIDDEN.status).body(ApiResponse.error(ErrorCode.FORBIDDEN))
+
+    @ExceptionHandler(AuthenticationException::class)
+    fun handleAuthentication(): ResponseEntity<ApiResponse<Nothing>> =
+        ResponseEntity.status(ErrorCode.UNAUTHORIZED.status).body(ApiResponse.error(ErrorCode.UNAUTHORIZED))
+
+    // ponytail: @ResponseStatus를 붙인 예외도 여기서 500이 된다. 그런 예외는 아직 없고, 만들면 ApiException을 쓴다.
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(ex: Exception): ResponseEntity<ApiResponse<Nothing>> {
         log.error("요청 처리 실패", ex)

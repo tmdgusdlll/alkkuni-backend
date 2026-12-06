@@ -2,6 +2,7 @@ package com.alkkuni.api.product
 
 import com.alkkuni.core.product.ExportName
 import org.hamcrest.Matchers.contains
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -207,7 +208,7 @@ class ProductDetailApiTest(
             mvc.get("/api/products/$id").andExpect {
                 status { isNotFound() }
                 jsonPath("$.error.code") { value("PRODUCT_NOT_FOUND") }
-                header { doesNotExist("Cache-Control") }
+                header { string("Cache-Control", containsString("no-store")) } // 오류는 캐시하지 않는다(Spring Security 기본 헤더)
             }
         }
     }

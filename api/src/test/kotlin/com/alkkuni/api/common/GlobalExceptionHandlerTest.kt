@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
@@ -19,6 +20,8 @@ import org.springframework.web.bind.annotation.RestController
 
 // 실제 DispatcherServlet·Jackson 설정으로 에러 응답 모양과 상태 코드를 확인한다. 컨트롤러는 이 테스트 전용이다.
 @WebMvcTest(controllers = [GlobalExceptionHandlerTest.TestController::class])
+// 예외 처리만 본다. 보안 필터(로그인·CSRF)는 AuthApiTest가 본다.
+@AutoConfigureMockMvc(addFilters = false)
 // 테스트 안의 중첩 컨트롤러는 스캔되지 않아 직접 등록한다.
 @Import(GlobalExceptionHandlerTest.TestController::class)
 class GlobalExceptionHandlerTest(@Autowired private val mvc: MockMvc) {

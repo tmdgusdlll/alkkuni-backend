@@ -3,6 +3,7 @@ package com.alkkuni.api.product
 import com.alkkuni.core.product.ExportName
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.containsInAnyOrder
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -542,7 +543,7 @@ class ProductSearchApiTest(
         }
         mvc.get("/api/products") { param("q", "가") }.andExpect {
             status { isBadRequest() }
-            header { doesNotExist("Cache-Control") }
+            header { string("Cache-Control", containsString("no-store")) } // 오류는 캐시하지 않는다(Spring Security 기본 헤더)
         }
     }
 
