@@ -1,18 +1,34 @@
 package com.alkkuni.api.auth
 
+import com.alkkuni.core.member.entity.SocialAccount
 import com.alkkuni.core.member.enums.AuthProvider
+import com.alkkuni.core.member.repository.SocialAccountRepository
+import jakarta.servlet.http.Cookie
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.core.context.SecurityContextImpl
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository
+import org.springframework.session.Session
+import org.springframework.session.SessionRepository
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
@@ -21,18 +37,31 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import java.time.Duration
+import java.util.Base64
 
 // 로그인 처리(회원 찾기·만들기)와 인증 경로의 응답 형식을 실제 DB로 확인한다. 제공자 통신은 로컬에서 직접 확인한다.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension::class)
 class AuthApiTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val jdbc: JdbcTemplate,
     @Autowired private val loginService: MemberLoginService,
+    @Autowired private val userService: MemberOAuth2UserService,
+    @Autowired private val socialAccountRepository: SocialAccountRepository,
+    @Autowired jdbcSessions: JdbcIndexedSessionRepository,
 ) {
+    // 구현 세션 타입(JdbcSession)이 패키지 전용이라 인터페이스로 다룬다
+    @Suppress("UNCHECKED_CAST")
+    private val sessions = jdbcSessions as SessionRepository<Session>
+
     companion object {
         @Container
         @ServiceConnection
@@ -133,6 +162,82 @@ class AuthApiTest(
         }
         assertEquals(1, count("spring_session"))
     }
+
+    @Test
+    fun `로그인 시작 때 로그인 유지 선택을 세션에 적고 끝내지 않은 세션은 30분이다`() {
+        val remembered = startLogin("?remember=true")
+        assertEquals(true, remembered.getAttribute<Boolean>(LoginSessionPolicy.REMEMBER_CHOICE))
+        assertEquals(Duration.ofMinutes(30), remembered.maxInactiveInterval)
+
+        assertNull(startLogin("").getAttribute<Boolean>(LoginSessionPolicy.REMEMBER_CHOICE))
+    }
+
+    @Test
+    fun `최대 수명이 지난 세션은 비로그인으로 보고 DB에서 지운다`() {
+        val member = loginService.login(SocialProfile(AuthProvider.KAKAO, "k", null, false, null))
+        val live = loggedInSession(member.id!!, expiresAt = System.currentTimeMillis() + 60_000)
+        val expired = loggedInSession(member.id!!, expiresAt = System.currentTimeMillis() - 1)
+
+        mvc.get("/api/me") { cookie(sessionCookie(live)) }.andExpect { status { isOk() } }
+        mvc.get("/api/me") { cookie(sessionCookie(expired)) }.andExpect {
+            status { isUnauthorized() }
+            jsonPath("$.error.code") { value("UNAUTHORIZED") }
+        }
+        assertNull(sessions.findById(expired))
+        assertNotNull(sessions.findById(live))
+    }
+
+    @Test
+    fun `CSRF 쿠키는 로그인 유지 세션이면 7일이고 아니면 브라우저 세션 쿠키다`() {
+        val member = loginService.login(SocialProfile(AuthProvider.KAKAO, "k", null, false, null))
+        val remembered = loggedInSession(member.id!!, System.currentTimeMillis() + 60_000, remembered = true)
+        val plain = loggedInSession(member.id!!, System.currentTimeMillis() + 60_000)
+
+        mvc.get("/api/me") { cookie(sessionCookie(remembered)) }.andExpect { cookie { maxAge("XSRF-TOKEN", 604800) } }
+        mvc.get("/api/me") { cookie(sessionCookie(plain)) }.andExpect { cookie { maxAge("XSRF-TOKEN", -1) } }
+    }
+
+    @Test
+    fun `회원 처리에 실패하면 500이 아니라 로그인 실패로 바꾼다`() {
+        val ex = assertThrows<OAuth2AuthenticationException> { userService.principalOf("naver", mapOf("response" to mapOf("email" to "a@naver.com"))) }
+        assertEquals(MemberOAuth2UserService.MEMBER_LOGIN_FAILED, ex.error.errorCode)
+    }
+
+    @Test
+    fun `유니크 위반이 나도 예외 메시지와 로그에 소셜 계정 ID가 남지 않는다`(output: CapturedOutput) {
+        val member = loginService.login(SocialProfile(AuthProvider.KAKAO, "kakao-id-94170", null, false, null))
+        val ex = assertThrows<DataIntegrityViolationException> {
+            socialAccountRepository.save(SocialAccount(member.id!!, AuthProvider.KAKAO, "kakao-id-94170", java.time.LocalDateTime.now()))
+        }
+        assertFalse(ex.stackTraceToString().contains("kakao-id-94170"))
+        assertFalse(output.all.contains("kakao-id-94170"))
+        assertEquals(true, output.all.contains("social_account_provider_provider_user_id_key")) // 원인(제약 이름)은 남는다
+    }
+
+    // 로그인 시작 요청이 만든 세션을 DB에서 읽는다
+    private fun startLogin(query: String): Session {
+        val result = mvc.get("/oauth2/authorization/kakao$query").andExpect {
+            header { string("Location", containsString("code_challenge=")) } // 직접 만든 시작 처리기도 PKCE를 그대로 쓴다
+        }.andReturn()
+        val id = String(Base64.getDecoder().decode(result.response.getCookie("SESSION")!!.value))
+        return sessions.findById(id)!!
+    }
+
+    // 로그인 성공 뒤와 같은 세션을 DB에 직접 만든다(제공자 통신 없이)
+    private fun loggedInSession(memberId: Long, expiresAt: Long, remembered: Boolean = false): String {
+        val session = sessions.createSession()
+        val user = principal(memberId)
+        session.setAttribute(
+            HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+            SecurityContextImpl(OAuth2AuthenticationToken(user, user.authorities, "kakao")),
+        )
+        session.setAttribute(LoginSessionPolicy.EXPIRES_AT, expiresAt)
+        if (remembered) session.setAttribute(LoginSessionPolicy.REMEMBERED, true)
+        sessions.save(session)
+        return session.id
+    }
+
+    private fun sessionCookie(id: String) = Cookie("SESSION", Base64.getEncoder().encodeToString(id.toByteArray()))
 
     private fun principal(memberId: Long) = DefaultOAuth2User(
         listOf(SimpleGrantedAuthority("ROLE_USER")),

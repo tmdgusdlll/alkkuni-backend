@@ -135,13 +135,16 @@
     - [ ] A 소셜 로그인(`feat/social-login`): V26 `member`·`social_account`·Spring Session 테이블, 카카오·네이버·구글(`/oauth2/authorization/{id}` → `/login/oauth2/code/{id}` → 프론트 주소), `GET /api/me`, `POST /api/auth/logout`, CSRF(`XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더), 401·403 JSON, Nginx 로그인 경로, 운영 `forward-headers-strategy`·리다이렉트 주소 고정
       - [ ] (직접, 머지 전) 로컬 `.env`에 세 제공자 키를 넣고 실제 로그인 확인. Parameter Store `/alkkuni/prod/`에 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`·`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`·`GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET` 추가. 없으면 compose `:?`에서 배포가 실패한다
       - [ ] (배포 뒤) 운영에서 세 제공자 로그인, api 재시작 뒤에도 로그인 유지, 응답 쿠키 `Secure` 확인
-    - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`)
+      - 프론트와의 약속: 로그인 여부·CSRF 토큰은 **브라우저에서** `GET /api/me`로 받는다(Next 서버에서 부르면 쿠키가 브라우저에 안 온다). 쓰기 요청은 `X-XSRF-TOKEN` 헤더에 `XSRF-TOKEN` 쿠키 값. 로그인 실패는 `?loginError=1`. 세션 무활동 시간은 쿠키를 실은 api 요청으로만 늘어난다(화면은 Next 서버가 쿠키 없이 그린다)
+      - 남긴 것(PR #80 리뷰): 제공자 액세스 토큰은 Spring 기본(api 메모리, 회원당 하나라 늘지 않음)에 둔다. 네이버 탈퇴 때 토큰 삭제 요청에 필요해 저장 위치는 C에서 정한다. Spring Security 버전을 올리면 세션 직렬화가 달라져 기존 세션을 못 읽을 수 있다(그때 한 번 로그아웃, 받아들임)
+    - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
     - [ ] 프론트: 로그인 버튼·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
     - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
   - 회원 단위 호출 제한(Bucket4j, PLANNING.md "보안 운영" 2겹): 서랍 쓰기·알림 설정·이메일 발송 요청부터. 처음엔 로그만 남기는 모드로 한도 확인
 - [ ] **4단계: 회수 알림** ‖ 관리자·검수 API
   - Outbox + SES 발송(서랍과 회수 매칭이 모두 있어야 함)
+  - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
   - CD 자동화(헬스 체크 실패 시 롤백), ~~백업·복구 훈련~~(3단계 앞으로 당김), 보안 체크리스트, 알림(Grafana Alerting → Slack ★ 항목, CloudWatch는 두 EC2 상태 검사만 → SNS → Chatbot → Slack)
@@ -270,7 +273,9 @@
 ### 2026-12-06 (3단계 시작: 소셜 로그인, `feat/social-login`)
 - 결정(사용자): 감사 로그는 4단계로. 이메일은 3단계에서 제공자가 준 값과 인증 여부만 저장하고(없으면 NULL, 가입·서랍은 됨), 직접 입력·확인 메일은 4단계 알림 설정 때 만든다. 직접 입력한 주소를 확인 없이 쓰면 오타로 알림이 사라지거나 반송률이 올라 SES 발송이 막힐 수 있어서다. 인앱 브라우저 구글 로그인은 프론트에서 처리한다(PLANNING.md "인증")
 - 구글은 `openid`를 빼고 `email`·`profile`만 받는다. 세 제공자가 같은 OAuth2 사용자 정보 경로를 타서 회원 처리 코드가 하나다
-- 세션에는 회원 ID와 역할만 둔다(제공자 응답을 직렬화하지 않는다). 주체 이름이 회원 ID라 웹훅·탈퇴 때 `SPRING_SESSION.PRINCIPAL_NAME`으로 세션을 지울 수 있다. 로그인 유지는 30일(마지막 요청 기준, 쿠키도 30일)
+- 세션에는 회원 ID와 역할만 둔다(제공자 응답을 직렬화하지 않는다). 주체 이름이 회원 ID라 웹훅·탈퇴 때 `SPRING_SESSION.PRINCIPAL_NAME`으로 세션을 지울 수 있다
+- 세션 수명(사용자, 처음 30일 안을 PR #80 리뷰 뒤 바꿈): 기본은 3시간 무활동이면 끝·로그인 뒤 최대 1일·브라우저를 닫으면 끝, "로그인 유지"(`?remember=true`)는 로그인 뒤 7일. 로그인을 시작만 한 세션은 30분. 30일 쿠키는 쓸 때마다 늘지 않아 "마지막 요청 기준"이라는 설명도 틀렸었다(리뷰 Nit). 최대 수명은 Spring Session에 없어 필터로 본다
+- PR #80 리뷰 반영: 회원 처리 예외(첫 로그인 콜백 동시 2회의 유니크 위반 등)가 콜백 주소 500이 되던 것을 로그인 실패(`?loginError=1`)로 바꿨다. 같은 경우 Hibernate가 `Detail: Key (provider, provider_user_id)=(KAKAO, …)`를 ERROR 로그로 먼저 찍어서, api JDBC 접속에 `logServerErrorDetail=false`를 넣어 모든 DB 오류 메시지에서 값을 뺐다(제약 이름은 남는다, 테스트로 확인). CSRF 쿠키 수명을 세션과 맞췄다
 - `csrf.spa()`를 쓰지 않았다. 처음 붙였더니 쿠키 없는 첫 요청마다 공개 GET(`/api/stats`) 응답에 `Set-Cookie: XSRF-TOKEN`이 붙었다(테스트로 확인). CloudFront가 캐시하는 응답이라 토큰을 읽을 때만 만드는 처리기로 바꾸고, 쿠키는 `GET /api/me`가 만든다
 - 비로그인 요청 저장(request cache)을 껐다. 켜 두면 `/api/me` 401마다 세션 행이 생긴다
 - 네이버 이메일은 인증 여부 필드가 없어 이메일이 있으면 인증으로 본다. 카카오는 `is_email_valid`·`is_email_verified`가 모두 true일 때만
