@@ -11,6 +11,9 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
+    // 권한 부족과 CSRF 토큰 누락·불일치가 함께 쓴다
+    FORBIDDEN(HttpStatus.FORBIDDEN, "요청을 처리할 권한이 없습니다."),
     PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "제품을 찾을 수 없습니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     ;
@@ -18,6 +21,8 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     companion object {
         // Spring 내장 예외의 HTTP 상태를 코드로 바꾼다. 따로 코드가 없는 4xx(415 등)는 잘못된 요청으로 본다.
         fun from(status: Int): ErrorCode = when {
+            status == 401 -> UNAUTHORIZED
+            status == 403 -> FORBIDDEN
             status == 404 -> NOT_FOUND
             status == 405 -> METHOD_NOT_ALLOWED
             status >= 500 -> INTERNAL_ERROR

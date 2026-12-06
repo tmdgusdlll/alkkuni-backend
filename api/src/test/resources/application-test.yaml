@@ -1,0 +1,15 @@
+# 테스트는 제공자에 실제로 붙지 않는다. 등록 정보가 비면 기동이 실패해서 가짜 값을 넣는다.
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          kakao:
+            client-id: test-kakao
+            client-secret: test-kakao-secret
+          naver:
+            client-id: test-naver
+            client-secret: test-naver-secret
+          google:
+            client-id: test-google
+            client-secret: test-google-secret

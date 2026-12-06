@@ -2,3 +2,13 @@
 spring:
   datasource:
     url: ${DB_URL}
+server:
+  # CloudFront → Nginx(HTTP) → api라 api가 보는 요청은 http다. Nginx가 X-Forwarded-Proto: https를 넘기고(뷰어는 항상 HTTPS),
+  # 이 설정으로 Tomcat이 그 값을 믿어 세션·CSRF 쿠키에 Secure가 붙는다.
+  forward-headers-strategy: native
+
+alkkuni:
+  auth:
+    # 리다이렉트 URI를 요청 Host에서 만들지 않고 고정한다. CloudFront가 원본에 넘기는 Host에 기대지 않으려는 것이다.
+    base-url: https://kuromi.click
+    front-url: https://kuromi.click/

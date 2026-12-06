@@ -3,6 +3,7 @@ package com.alkkuni.api.product
 import com.alkkuni.core.product.ExportName
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.containsInAnyOrder
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -327,7 +328,7 @@ class ProductExploreApiTest(
                 status { isBadRequest() }
                 jsonPath("$.error.code") { value("INVALID_INPUT") }
                 jsonPath("$.error.details[0].field") { value(field) }
-                header { doesNotExist("Cache-Control") }
+                header { string("Cache-Control", containsString("no-store")) } // 오류는 캐시하지 않는다(Spring Security 기본 헤더)
             }
 
         expectField("ingredient", "ingredient" to "1,2,3,4,5,6")
