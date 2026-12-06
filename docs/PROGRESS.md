@@ -137,6 +137,8 @@
       - [ ] (배포 뒤) 운영에서 세 제공자 로그인, api 재시작 뒤에도 로그인 유지, 응답 쿠키 `Secure` 확인
       - 프론트와의 약속: 로그인 여부·CSRF 토큰은 **브라우저에서** `GET /api/me`로 받는다(Next 서버에서 부르면 쿠키가 브라우저에 안 온다). 쓰기 요청은 `X-XSRF-TOKEN` 헤더에 `XSRF-TOKEN` 쿠키 값. 로그인 실패는 `?loginError=1`. 세션 무활동 시간은 쿠키를 실은 api 요청으로만 늘어난다(화면은 Next 서버가 쿠키 없이 그린다)
       - 남긴 것(PR #80 리뷰): 제공자 액세스 토큰은 Spring 기본(api 메모리, 회원당 하나라 늘지 않음)에 둔다. 네이버 탈퇴 때 토큰 삭제 요청에 필요해 저장 위치는 C에서 정한다. Spring Security 버전을 올리면 세션 직렬화가 달라져 기존 세션을 못 읽을 수 있다(그때 한 번 로그아웃, 받아들임)
+      - [x] (직접) CloudFront 보안 응답 헤더(2026-12-06): 동작 3개(`/_next/static/*`·`/api/*`·기본)에 관리형 `SecurityHeadersPolicy`. 전에는 보안 헤더가 하나도 없었다. 운영 확인: 화면·API·정적 파일 모두 `Strict-Transport-Security: max-age=31536000`(includeSubDomains 없음)·`X-Frame-Options: SAMEORIGIN`·`X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`. nosniff 뒤 JS·CSS·아이콘 형식 정상. HSTS는 정책을 떼도 1년간 브라우저에 남는다
+      - [ ] CSP(프론트): Next 인라인 스크립트 때문에 `script-src 'self'`만 걸면 화면이 깨진다. 요청마다 nonce를 만드는 미들웨어로 한다. 처음엔 `Content-Security-Policy-Report-Only`로 깨지는 곳을 본 뒤 차단으로. 서랍이 생기면 XSS로 남의 서랍을 바꿀 수 있어 그 전후로 한다. 보안 점검 표: 노션 "보안 구성: 요청 흐름과 공격별 방어"
     - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
     - [ ] 프론트: 로그인 버튼·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
