@@ -1,5 +1,6 @@
 # 운영(EC2 한 대): nginx + api + db, batch는 필요할 때 한 번 실행.
-# 값은 EC2의 .env에서 읽는다: DB_NAME, DB_USERNAME, DB_PASSWORD, FOODSAFETY_API_KEY, IMAGE_REGISTRY, RAW_STORE_BUCKET, API_TAG, BATCH_TAG
+# 값은 EC2의 .env에서 읽는다: DB_NAME, DB_USERNAME, DB_PASSWORD, FOODSAFETY_API_KEY, IMAGE_REGISTRY, RAW_STORE_BUCKET, API_TAG, BATCH_TAG,
+# KAKAO_CLIENT_ID·SECRET, NAVER_CLIENT_ID·SECRET, GOOGLE_CLIENT_ID·SECRET
 # .env는 deploy/deploy.sh가 배포 때마다 Parameter Store(/alkkuni/prod)에서 다시 만들고, 태그는 배포한 커밋 sha로 둔다.
 #
 # 배포:     deploy/deploy.sh <sha> (ci-cd.yml이 SSM으로 부른다). pull 후 up -d --no-deps --wait api, down은 쓰지 않는다
@@ -24,6 +25,15 @@
 # 나와서, 디렉터리 이름이 바뀌면 빈 새 볼륨으로 뜨고 web과 끊긴다. 지금 기본값(디렉터리 이름 alkkuni)과 같아 바뀌는 것은 없다.
 name: alkkuni
 
+# api·batch 공통 환경변수
+x-app-env: &app-env
+  # 공통 yaml의 기본 프로필이 local이라 빠지면 localhost DB로 접속한다.
+  SPRING_PROFILES_ACTIVE: prod
+  DB_URL: jdbc:postgresql://db:5432/${DB_NAME:?}
+  # :? 는 값이 없으면 compose 단계에서 실패한다(빈 값으로 기동하지 않게).
+  DB_USERNAME: ${DB_USERNAME:?}
+  DB_PASSWORD: ${DB_PASSWORD:?}
+
 # 로그 회전. 기본 json-file은 끝없이 쌓여 EBS가 차면 DB 쓰기·배포가 멈춘다.
 x-logging: &logging
   driver: json-file
@@ -47,13 +57,15 @@ services:
 
   api:
     image: ${IMAGE_REGISTRY:-alkkuni}/alkkuni-api:${API_TAG:-latest}
-    environment: &app-env
-      # 공통 yaml의 기본 프로필이 local이라 빠지면 localhost DB로 접속한다.
-      SPRING_PROFILES_ACTIVE: prod
-      DB_URL: jdbc:postgresql://db:5432/${DB_NAME:?}
-      # :? 는 값이 없으면 compose 단계에서 실패한다(빈 값으로 기동하지 않게).
-      DB_USERNAME: ${DB_USERNAME:?}
-      DB_PASSWORD: ${DB_PASSWORD:?}
+    environment:
+      <<: *app-env
+      # 소셜 로그인 키는 api만 받는다(batch에 넘기지 않는다)
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:?}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:?}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:?}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:?}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?}
     depends_on:
       db:
         condition: service_healthy

@@ -131,7 +131,14 @@
     - [ ] 수집기 시나리오(노션 계획 5단계, 2026-12-02 추가): 서로 다른 상세 페이지를 Googlebot·Yeti User-Agent로 초당 1 → 2 → 5 → 10 → 20개, 단계마다 30분. 통과 기준 p95 < 1초·오류율 < 0.1%·web 메모리 안 늘어남을 지킨 최대 RPS가 N. 1~3단계와 섞지 않는다
     - [ ] 측정 뒤 검색 엔진 공개(프론트 PROGRESS "검색 엔진 공개" → "공개 때"). sitemap 1차 상세 수를 N에 맞춘다
       - [x] sitemap용 제품 id API(`GET /api/products/sitemap`, 2026-12-05, `feat/sitemap-product-ids`, PR #77): 판매 추정이거나 상세 구매 링크가 있는 제품의 id만 낸다(로컬 12,071개). 프론트 `app/sitemap.ts`가 부른다
-  - 소셜 로그인(웹훅 포함, 세션 + `spring-session-jdbc`), `Member.role`·감사 로그 → 서랍, 마이페이지
+  - 순서(2026-12-06 정함): A 소셜 로그인 → B 서랍 → C 연결 해제 웹훅·탈퇴 → D 회원 단위 호출 제한. 감사 로그(`admin_audit_log`)는 쓰는 곳(관리자 수정 API)이 4단계라 그때 만든다. 3단계에는 `Member.role`만 둔다
+    - [ ] A 소셜 로그인(`feat/social-login`): V26 `member`·`social_account`·Spring Session 테이블, 카카오·네이버·구글(`/oauth2/authorization/{id}` → `/login/oauth2/code/{id}` → 프론트 주소), `GET /api/me`, `POST /api/auth/logout`, CSRF(`XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더), 401·403 JSON, Nginx 로그인 경로, 운영 `forward-headers-strategy`·리다이렉트 주소 고정
+      - [ ] (직접, 머지 전) 로컬 `.env`에 세 제공자 키를 넣고 실제 로그인 확인. Parameter Store `/alkkuni/prod/`에 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`·`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`·`GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET` 추가. 없으면 compose `:?`에서 배포가 실패한다
+      - [ ] (배포 뒤) 운영에서 세 제공자 로그인, api 재시작 뒤에도 로그인 유지, 응답 쿠키 `Secure` 확인
+    - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`)
+    - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
+    - [ ] 프론트: 로그인 버튼·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
+    - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
   - 회원 단위 호출 제한(Bucket4j, PLANNING.md "보안 운영" 2겹): 서랍 쓰기·알림 설정·이메일 발송 요청부터. 처음엔 로그만 남기는 모드로 한도 확인
 - [ ] **4단계: 회수 알림** ‖ 관리자·검수 API
   - Outbox + SES 발송(서랍과 회수 매칭이 모두 있어야 함)
@@ -185,13 +192,14 @@
    - 과부하 때 죽지 않게(2026-12-03 부하 테스트): 1차 측정 20 RPS에서 커넥션 대기 요청이 Tomcat 스레드 약 200개에 쌓여 api(640MiB)가, API 지연으로 web(256MiB)이 각각 cgroup OOM으로 죽었다. 한계를 넘으면 느려지는 대신 일부만 거절하도록 Tomcat 최대 스레드·Hikari `connectionTimeout`(기본 30초)을 줄이는 것을 본다. 검증: 한계 위 RPS에서 재시작 0, 초과분은 503
    - 공개 조회 API 성공 응답에는 `Cache-Control: public, max-age=60`을 붙인다(검색과 같은 방식, PLANNING.md "캐시")
    - 상세 API의 회수 이력은 신고번호가 정확히 같은 건만 붙는다(로컬 건강기능식품 회수 30건 중 12건). 나머지 18건(번호 없음 13, 번호가 우리 DB에 없음 5)은 회수 매칭(검수) 때 `recall.product_id`로 붙이고 상세 조회도 그 기준으로 바꾼다. 회수 날짜는 수집하지 않아 응답에 없다. 같은 회수가 사유만 달리 두 번 올라온 건이 있어(프로폴리스) 화면이 구분하려면 I0490의 등록일 칼럼 수집이 필요하다
-   - 인증(3단계) 때 `GlobalExceptionHandler`에서 볼 것(PR #17 리뷰): `@ExceptionHandler(Exception)`이 `AccessDeniedException`·`@ResponseStatus` 예외까지 500으로 바꾼다. 401·403은 지금 `INVALID_INPUT`으로 나가므로 `UNAUTHORIZED`·`FORBIDDEN` 코드를 프론트 연동 전에 추가한다. 500 로그의 예외 메시지에 이메일이 들어갈 수 있다(UNIQUE 위반 `Key (email)=(...)`). 회원 테이블이 생기면 로그 마스킹 또는 해당 예외 별도 처리
+   - 인증 오류 형식(PR #17 리뷰 숙제, `feat/social-login`에서 처리): `UNAUTHORIZED`(401)·`FORBIDDEN`(403, CSRF 실패 포함) 코드를 추가하고 `AccessDeniedException`·`AuthenticationException`이 500이 되지 않게 했다. 이메일은 유니크가 아니라(제공자별 따로 가입) UNIQUE 위반 로그에 이메일이 찍힐 자리는 없다. `@ResponseStatus` 예외는 아직 없어 그대로 둔다
+   - 오류 응답 캐시 헤더가 바뀌었다(`feat/social-login`): 전에는 `Cache-Control`이 없었고, 이제 Spring Security 기본값 `no-cache, no-store, max-age=0, must-revalidate`가 붙는다. 성공 응답의 `public, max-age=60`은 그대로다(컨트롤러가 정한 값은 덮지 않는다)
 4. 배포 준비: 단계·출처는 `docs/guide/deploy-prep.md`(로컬 전용). 도메인·SES 도메인 인증·ACM·세 제공자 운영 URI는 끝남(2026-11-06)
    - 남은 것(직접): KIPRIS 상표 확인, 개인정보처리방침·약관 초안
    - ACM 인증서 만료가 2026-12-27이다. CloudFront에 연결한 뒤 자동 갱신 자격(인증 CNAME 유지)을 확인한다
    - SES 발신 주소는 `notifications@kuromi.click`(테스트 발송 확인). 설정값 `alkkuni.mail.from`에 쓴다
    - 네이버는 동작하는 서비스 URL로 검수를 받아야 해서 3단계(인증) 뒤에야 신청할 수 있다. 공개가 늦어질 수 있는 유일한 외부 대기
-   - 인증 PR에서: CloudFront → Nginx → API를 거치면 Spring이 리다이렉트 URI를 http나 EC2 주소로 만들 수 있다. `forward-headers-strategy` 또는 운영 `redirect-uri` 고정
+   - 리다이렉트 주소(`feat/social-login`): 운영 `alkkuni.auth.base-url`을 `https://kuromi.click`으로 고정해 요청 Host에 기대지 않는다. Nginx가 `X-Forwarded-Proto: https`를 넘기고 `forward-headers-strategy: native`로 쿠키에 `Secure`가 붙는다
 5. 기본 배포 뒤 남은 것(2026-11-18). 기본 배포는 "완료"로 옮겼다
    - batch CPU 제한(`cpus:`)은 보류(PR #42 리뷰). 적재 중 검색 타임아웃은 batch와 db가 함께 바빠서였고, batch만 막아도 batch가 db에 시키는 쿼리 부하는 그대로라 효과가 불확실하다. 매일 증분은 몇 분짜리다. 낮에 큰 작업을 돌리게 되면(4단계 관리자 수동 실행) `cpus` 제한 전후 검색 시간을 재서 정한다
    - jar 레이어 분리 전후 ECR push 크기 측정(PR #36에서 미룸)
@@ -258,6 +266,14 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-06 (3단계 시작: 소셜 로그인, `feat/social-login`)
+- 결정(사용자): 감사 로그는 4단계로. 이메일은 3단계에서 제공자가 준 값과 인증 여부만 저장하고(없으면 NULL, 가입·서랍은 됨), 직접 입력·확인 메일은 4단계 알림 설정 때 만든다. 직접 입력한 주소를 확인 없이 쓰면 오타로 알림이 사라지거나 반송률이 올라 SES 발송이 막힐 수 있어서다. 인앱 브라우저 구글 로그인은 프론트에서 처리한다(PLANNING.md "인증")
+- 구글은 `openid`를 빼고 `email`·`profile`만 받는다. 세 제공자가 같은 OAuth2 사용자 정보 경로를 타서 회원 처리 코드가 하나다
+- 세션에는 회원 ID와 역할만 둔다(제공자 응답을 직렬화하지 않는다). 주체 이름이 회원 ID라 웹훅·탈퇴 때 `SPRING_SESSION.PRINCIPAL_NAME`으로 세션을 지울 수 있다. 로그인 유지는 30일(마지막 요청 기준, 쿠키도 30일)
+- `csrf.spa()`를 쓰지 않았다. 처음 붙였더니 쿠키 없는 첫 요청마다 공개 GET(`/api/stats`) 응답에 `Set-Cookie: XSRF-TOKEN`이 붙었다(테스트로 확인). CloudFront가 캐시하는 응답이라 토큰을 읽을 때만 만드는 처리기로 바꾸고, 쿠키는 `GET /api/me`가 만든다
+- 비로그인 요청 저장(request cache)을 껐다. 켜 두면 `/api/me` 401마다 세션 행이 생긴다
+- 네이버 이메일은 인증 여부 필드가 없어 이메일이 있으면 인증으로 본다. 카카오는 `is_email_valid`·`is_email_verified`가 모두 true일 때만
 
 ### 2026-12-06 (검색 페이지 캐시 전후 측정)
 - 코드 변경 없이 측정만 한 날이라 문서만 고친다. 수치는 "지금 상태" 부하 테스트 항목과 노션 "1차 부하 테스트 결과" 맨 아래에 있다.
