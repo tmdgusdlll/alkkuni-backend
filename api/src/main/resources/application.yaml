@@ -17,6 +17,9 @@ spring:
         # 많으면 한 쿼리가 프로세스 3개를 쓰는 병렬은 처리량에도 손해다. 대가(단건 7회 중앙값, 켬 2회 → 끔): 아연 관련도순
         # 257·220 → 283ms, 함량순 274·221 → 302ms, 텍스트 검색 "멀티비타민" DB 25·26 → 51ms.
         options: "-c jit=off -c max_parallel_workers_per_gather=0"
+        # 제약 위반 등 DB 오류 메시지에서 실제 값(Detail: Key (provider, provider_user_id)=(KAKAO, 4127))을 뺀다(2026-12-06, PR #80 리뷰).
+        # 회원 테이블이 생겨 소셜 계정 ID·이메일이 Hibernate 오류 로그와 예외 메시지에 남을 수 있어서다. 제약 이름은 남아 원인은 알 수 있다.
+        logServerErrorDetail: false
   jpa:
     # OSIV를 끈다(2026-12-05). 켜져 있으면 JPA 커넥션을 응답 직렬화가 끝날 때까지 쥔다.
     # 트랜잭션 밖에서 JPA 조회 뒤 JdbcClient를 쓰면 요청 하나가 커넥션 2개를 잡아, 동시 요청이 풀 크기를 넘을 때

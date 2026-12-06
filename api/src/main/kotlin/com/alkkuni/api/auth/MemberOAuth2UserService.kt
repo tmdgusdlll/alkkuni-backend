@@ -1,8 +1,11 @@
 package com.alkkuni.api.auth
 
+import org.slf4j.LoggerFactory
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
+import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.stereotype.Service
@@ -18,9 +21,19 @@ class MemberOAuth2UserService(
     private val memberLoginService: MemberLoginService,
 ) : DefaultOAuth2UserService() {
 
-    override fun loadUser(userRequest: OAuth2UserRequest): OAuth2User {
-        val attributes = super.loadUser(userRequest).attributes
-        val member = memberLoginService.login(SocialProfile.of(userRequest.clientRegistration.registrationId, attributes))
+    override fun loadUser(userRequest: OAuth2UserRequest): OAuth2User =
+        principalOf(userRequest.clientRegistration.registrationId, super.loadUser(userRequest).attributes)
+
+    // 제공자 응답 → 회원 → 로그인 주체. 회원 처리 실패는 OAuth2AuthenticationException으로 바꿔 SecurityConfig 실패 처리(?loginError=1)로 보낸다.
+    // 그대로 던지면 유니크 위반(첫 로그인 콜백이 동시에 두 번)·사용자 ID 누락·DB 오류가 보안 필터 밖으로 나가 콜백 주소에서 500이 된다.
+    fun principalOf(registrationId: String, attributes: Map<String, Any?>): OAuth2User {
+        val member = try {
+            memberLoginService.login(SocialProfile.of(registrationId, attributes))
+        } catch (e: RuntimeException) {
+            // 예외 메시지에 제약 위반 값(소셜 계정 ID 등)이 남지 않게 JDBC logServerErrorDetail=false를 켜 두어(application.yaml) 스택을 남겨도 된다
+            log.warn("소셜 로그인 회원 처리 실패", e)
+            throw OAuth2AuthenticationException(OAuth2Error(MEMBER_LOGIN_FAILED))
+        }
         return DefaultOAuth2User(
             listOf(SimpleGrantedAuthority("ROLE_${member.role.name}")),
             mapOf(MEMBER_ID to member.id.toString()),
@@ -30,5 +43,7 @@ class MemberOAuth2UserService(
 
     companion object {
         const val MEMBER_ID = "memberId"
+        const val MEMBER_LOGIN_FAILED = "member_login_failed"
+        private val log = LoggerFactory.getLogger(MemberOAuth2UserService::class.java)
     }
 }

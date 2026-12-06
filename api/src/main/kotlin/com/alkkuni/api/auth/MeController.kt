@@ -6,6 +6,7 @@ import com.alkkuni.api.common.ErrorCode
 import com.alkkuni.core.member.entity.Member
 import com.alkkuni.core.member.enums.MemberRole
 import com.alkkuni.core.member.repository.MemberRepository
+import org.springframework.data.repository.findByIdOrNull
 import org.springframework.http.CacheControl
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -29,7 +30,7 @@ class MeController(
         csrfToken.token
         // 세션은 남았는데 회원이 지워진 경우(탈퇴 직후 등)는 비로그인으로 본다.
         val member = user.getAttribute<String>(MemberOAuth2UserService.MEMBER_ID)?.toLongOrNull()
-            ?.let { memberRepository.findById(it).orElse(null) }
+            ?.let { memberRepository.findByIdOrNull(it) }
             ?: throw ApiException(ErrorCode.UNAUTHORIZED)
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(member.toMeResponse()))
     }

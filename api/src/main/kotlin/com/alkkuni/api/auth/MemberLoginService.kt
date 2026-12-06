@@ -4,6 +4,7 @@ import com.alkkuni.core.member.entity.Member
 import com.alkkuni.core.member.entity.SocialAccount
 import com.alkkuni.core.member.repository.MemberRepository
 import com.alkkuni.core.member.repository.SocialAccountRepository
+import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -22,7 +23,7 @@ class MemberLoginService(
     fun login(profile: SocialProfile): Member {
         val account = socialAccountRepository.findByProviderAndProviderUserId(profile.provider, profile.providerUserId)
         if (account != null) {
-            val member = memberRepository.findById(account.memberId).orElseThrow()
+            val member = memberRepository.findByIdOrNull(account.memberId) ?: error("소셜 계정의 회원이 없다(FK라 생기지 않는다)")
             member.syncProfile(profile.email, profile.emailVerified, profile.nickname)
             return member
         }
