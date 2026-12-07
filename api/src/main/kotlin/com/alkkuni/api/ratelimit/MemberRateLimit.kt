@@ -55,7 +55,13 @@ data class RateLimitProperties(
 )
 
 // period 동안 capacity번. 한꺼번에 capacity번까지 쓸 수 있고, 쓴 만큼 period에 걸쳐 고르게 다시 찬다.
-data class RateLimit(val capacity: Long, val period: Duration)
+// 잘못된 값이면 첫 쓰기 요청에서 500이 나는 대신 기동 때 실패하게 한다(PR #83 리뷰)
+data class RateLimit(val capacity: Long, val period: Duration) {
+    init {
+        require(capacity > 0) { "호출 한도 capacity는 1 이상이어야 합니다: $capacity" }
+        require(!period.isZero && !period.isNegative) { "호출 한도 period는 0보다 커야 합니다: $period" }
+    }
+}
 
 enum class RateLimitMode { LOG_ONLY, ENFORCE }
 
@@ -69,6 +75,10 @@ class MemberRateLimitInterceptor(
     // period 동안 안 쓴 버킷은 어차피 가득 찬 상태라 지워도 결과가 같다. 회원 수만큼 쌓이지 않게 그때 비운다.
     private val buckets: Cache<Long, Bucket> = Caffeine.newBuilder().expireAfterAccess(limit.period).build()
 
+    // 한도 초과 로그는 회원마다 period에 한 번만 남긴다. LOG_ONLY는 넘쳐도 통과시켜, 두드리는 회원 하나가
+    // 요청마다 한 줄씩(Nginx 한도 10r/s면 분당 수백 줄) 로그를 쌓을 수 있다(PR #83 리뷰)
+    private val logged: Cache<Long, Boolean> = Caffeine.newBuilder().expireAfterWrite(limit.period).build()
+
     override fun preHandle(request: HttpServletRequest, response: HttpServletResponse, handler: Any): Boolean {
         if (request.method in SAFE_METHODS) return true
         // 회원 id는 컨트롤러(@AuthenticationPrincipal OAuth2User)와 같은 방식으로 꺼낸다. 비로그인은 Security가 이미 401로 막는다.
@@ -77,11 +87,13 @@ class MemberRateLimitInterceptor(
         if (probe.isConsumed) return true
 
         // 회원 id·경로 패턴·한도만 남긴다. 이메일·토큰·요청 바디는 남기지 않는다(REVIEW.md).
-        val pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) ?: request.requestURI
-        log.warn(
-            "회원 호출 한도 초과 mode={} limit={} member={} {} {} ({}회/{})",
-            mode, name, memberId, request.method, pattern, limit.capacity, limit.period,
-        )
+        if (logged.asMap().putIfAbsent(memberId, true) == null) {
+            val pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) ?: request.requestURI
+            log.warn(
+                "회원 호출 한도 초과 mode={} limit={} member={} {} {} ({}회/{}, 같은 회원은 {} 동안 다시 남기지 않음)",
+                mode, name, memberId, request.method, pattern, limit.capacity, limit.period, limit.period,
+            )
+        }
         if (mode == RateLimitMode.LOG_ONLY) return true
 
         val retryAfterSeconds = maxOf(1, Duration.ofNanos(probe.nanosToWaitForRefill).toSeconds() + 1)

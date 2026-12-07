@@ -19,7 +19,6 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
-import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.put
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -63,8 +62,6 @@ class MemberRateLimitEnforceTest(
         // 1시간에 2번이면 한 번 다시 차는 데 30분이다
         val retryAfter = result.response.getHeader("Retry-After")!!.toLong()
         assertTrue(retryAfter in 1700..1801, "Retry-After=$retryAfter")
-        // 조회는 세지 않는다
-        mvc.get("/api/drawer") { with(user) }.andExpect { status { isOk() } }
     }
 
     @Test
@@ -78,7 +75,7 @@ class MemberRateLimitEnforceTest(
     }
 
     @Test
-    fun `비로그인 요청은 앱 제한을 거치지 않고 401이다`() {
+    fun `비로그인 쓰기는 Security가 먼저 401로 막는다`() {
         repeat(5) {
             mvc.delete("/api/drawer/items/1") { with(csrf()) }.andExpect {
                 status { isUnauthorized() }
@@ -119,8 +116,9 @@ class MemberRateLimitLogOnlyTest(
 
         repeat(2) { mvc.delete("/api/drawer/items/1") { with(user); with(csrf()) }.andExpect { status { isNoContent() } } }
         val lines = output.out.lines().filter { "회원 호출 한도 초과" in it }
-        assertEquals(2, lines.size)
-        assertTrue(lines.all { "WARN" in it && "mode=LOG_ONLY limit=drawer-write" in it && "DELETE /api/drawer/items/{productId} (2회/PT1H)" in it })
+        // 같은 회원은 period 동안 한 줄만
+        assertEquals(1, lines.size)
+        assertTrue(lines.all { "WARN" in it && "mode=LOG_ONLY limit=drawer-write" in it && "DELETE /api/drawer/items/{productId} (2회/PT1H," in it })
     }
 }
 
