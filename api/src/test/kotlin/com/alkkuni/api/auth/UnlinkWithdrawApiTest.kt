@@ -1,6 +1,7 @@
 package com.alkkuni.api.auth
 
 import com.alkkuni.core.member.enums.AuthProvider
+import com.alkkuni.core.member.repository.MemberRepository
 import jakarta.servlet.http.Cookie
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -32,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.client.ResourceAccessException
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -49,6 +51,9 @@ class UnlinkWithdrawApiTest(
     @Autowired private val jdbc: JdbcTemplate,
     @Autowired private val loginService: MemberLoginService,
     @Autowired jdbcSessions: JdbcIndexedSessionRepository,
+    @Autowired private val transaction: TransactionTemplate,
+    @Autowired private val memberRepository: MemberRepository,
+    @Autowired private val withdrawService: MemberWithdrawService,
 ) {
     @MockitoBean
     private lateinit var kakaoUnlinkClient: KakaoUnlinkClient
@@ -128,6 +133,20 @@ class UnlinkWithdrawApiTest(
         mvc.delete("/api/me") { with(oauth2Login().oauth2User(principal(999_999))); with(csrf()) }.andExpect { status { isNoContent() } }
     }
 
+    // 탈퇴 두 번(더블클릭)이나 탈퇴와 웹훅이 겹치는 경우. 두 쪽이 모두 회원을 읽은 뒤 한쪽이 먼저 커밋하면,
+    // 엔티티를 읽어 지우는 방식(deleteById)은 늦은 쪽 DELETE가 0행이라 커밋 때 StaleStateException(500)이 난다(PR #84 리뷰).
+    // 늦은 쪽 트랜잭션이 회원을 먼저 읽어 두고, 그 사이 다른 스레드의 탈퇴가 커밋된 상황을 그대로 만든다.
+    @Test
+    fun `같은 회원을 동시에 지워도 늦은 쪽이 실패하지 않는다`() {
+        val id = member(AuthProvider.KAKAO, "4127")
+        transaction.executeWithoutResult {
+            memberRepository.findById(id) // 늦은 쪽이 회원을 이미 읽음
+            Thread { withdrawService.withdraw(id) }.apply { start(); join() } // 먼저 온 쪽이 지우고 커밋
+            withdrawService.withdraw(id)
+        }
+        assertEquals(0, count("member"))
+    }
+
     // ── 카카오 연결 해제 웹훅 ──
 
     @Test
@@ -152,17 +171,18 @@ class UnlinkWithdrawApiTest(
     }
 
     @Test
-    fun `카카오 웹훅은 GET 쿼리로도 받는다`() {
+    fun `카카오 웹훅은 GET으로 받지 않고 지우지 않는다`() {
+        // CloudFront가 GET의 Authorization을 넘기지 않아 POST만 받는다(UnlinkWebhookController)
         member(AuthProvider.KAKAO, "4127")
         mvc.get("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&user_id=4127&referrer_type=ACCOUNT_DELETE") {
             header(HttpHeaders.AUTHORIZATION, KAKAO_AUTH)
-        }.andExpect { status { isOk() } }
-        assertEquals(0, count("member"))
+        }.andExpect { status { isMethodNotAllowed() } }
+        assertEquals(1, count("member"))
     }
 
     @Test
     fun `카카오 웹훅은 없는 회원이어도 200이다`() {
-        mvc.get("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&user_id=1&referrer_type=INCOMPLETE_SIGN_UP") {
+        mvc.post("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&user_id=1&referrer_type=INCOMPLETE_SIGN_UP") {
             header(HttpHeaders.AUTHORIZATION, KAKAO_AUTH)
         }.andExpect { status { isOk() } }
     }
@@ -171,10 +191,10 @@ class UnlinkWithdrawApiTest(
     fun `어드민 키나 앱 ID가 틀린 카카오 웹훅은 401이고 지우지 않는다`() {
         member(AuthProvider.KAKAO, "4127")
         val query = "user_id=4127&referrer_type=UNLINK_FROM_APPS"
-        mvc.get("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&$query") { header(HttpHeaders.AUTHORIZATION, "KakaoAK wrong-key") }
+        mvc.post("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&$query") { header(HttpHeaders.AUTHORIZATION, "KakaoAK wrong-key") }
             .andExpect { status { isUnauthorized() } }
-        mvc.get("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&$query").andExpect { status { isUnauthorized() } }
-        mvc.get("/api/auth/unlink/kakao?app_id=7654321&$query") { header(HttpHeaders.AUTHORIZATION, KAKAO_AUTH) }
+        mvc.post("/api/auth/unlink/kakao?app_id=$KAKAO_APP_ID&$query").andExpect { status { isUnauthorized() } }
+        mvc.post("/api/auth/unlink/kakao?app_id=7654321&$query") { header(HttpHeaders.AUTHORIZATION, KAKAO_AUTH) }
             .andExpect { status { isUnauthorized() } }
         assertEquals(1, count("member"))
     }

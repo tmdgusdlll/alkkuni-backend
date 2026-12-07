@@ -1,7 +1,6 @@
 package com.alkkuni.api.auth
 
 import com.alkkuni.core.member.enums.AuthProvider
-import com.alkkuni.core.member.repository.MemberRepository
 import com.alkkuni.core.member.repository.SocialAccountRepository
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.core.JdbcTemplate
@@ -16,7 +15,6 @@ import org.springframework.web.client.RestClientResponseException
  */
 @Service
 class MemberWithdrawService(
-    private val memberRepository: MemberRepository,
     private val socialAccountRepository: SocialAccountRepository,
     private val jdbc: JdbcTemplate,
     private val transaction: TransactionTemplate,
@@ -29,7 +27,9 @@ class MemberWithdrawService(
     // 다시 로그인하면 빈 새 회원으로 가입된다.
     fun withdraw(memberId: Long) {
         val account = transaction.execute {
-            socialAccountRepository.findFirstByMemberIdOrderById(memberId).also { delete(memberId) }
+            val account = socialAccountRepository.findFirstByMemberIdOrderById(memberId)
+            delete(memberId)
+            account
         }
         if (account?.provider != AuthProvider.KAKAO) return
         try {
@@ -51,7 +51,9 @@ class MemberWithdrawService(
         // 세션의 주체 이름이 회원 ID다(MemberOAuth2UserService). 속성 행(SPRING_SESSION_ATTRIBUTES)은 FK ON DELETE CASCADE.
         // FindByIndexNameSessionRepository는 세션을 하나씩 읽어 따로 지우고 자기 트랜잭션을 써서, 회원 삭제와 한 번에 묶으려고 직접 지운다.
         jdbc.update("DELETE FROM spring_session WHERE principal_name = ?", memberId.toString())
-        memberRepository.deleteById(memberId) // 없으면 아무 일도 안 한다
+        // 엔티티를 읽어 지우는 deleteById는 동시에 지운 쪽이 먼저 커밋하면 늦은 쪽이 0행 삭제로 실패(500)한다.
+        // 행 수를 따지지 않는 DELETE로 지워, 이미 없는 회원이면 아무 일도 하지 않는다(PR #84 리뷰)
+        jdbc.update("DELETE FROM member WHERE id = ?", memberId)
     }
 
     companion object {

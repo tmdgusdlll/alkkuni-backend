@@ -8,8 +8,6 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestHeader
-import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.security.MessageDigest
@@ -30,16 +28,23 @@ class UnlinkWebhookController(
     @Value("\${spring.security.oauth2.client.registration.naver.client-id}") naverClientId: String,
     @Value("\${spring.security.oauth2.client.registration.naver.client-secret}") naverClientSecret: String,
 ) {
+    init {
+        // 빈 키면 "KakaoAK " 헤더만으로 검증을 통과해 아무 카카오 회원이나 지울 수 있다. KakaoUnlinkClient에도 같은 검사가 있지만 여기서 직접 막는다(PR #84 리뷰)
+        require(kakaoAdminKey.isNotBlank()) { "alkkuni.auth.kakao.admin-key(KAKAO_ADMIN_KEY)가 비어 있다" }
+    }
+
     private val kakaoAuthorization = "KakaoAK $kakaoAdminKey".toByteArray(Charsets.UTF_8)
     private val naverNotice = NaverUnlinkNotice(naverClientId, naverClientSecret, clock)
 
     /**
-     * 카카오 연결 해제 웹훅. GET(쿼리) 또는 POST(form)로 app_id·user_id(회원번호)·referrer_type이 온다.
+     * 카카오 연결 해제 웹훅. POST(form)로 app_id·user_id(회원번호)·referrer_type이 온다.
+     * 카카오 콘솔에서 GET도 고를 수 있지만 POST만 받는다. CloudFront의 /api 동작은 GET 요청의 Authorization 헤더를
+     * 캐시 정책에 넣지 않으면 원본에 넘기지 않아, GET으로 등록하면 진짜 웹훅이 늘 401이 된다(PR #84 리뷰).
      * Authorization: KakaoAK {대표 어드민 키}가 우리 키와 같고 app_id가 우리 앱이어야 처리한다.
      * 카카오는 사용자가 없거나 처리 오류여도 200을 받기를 원한다(3초 안). 그래서 없는 회원도 200이다.
      * 키가 틀리면 카카오가 보낸 요청이 아니라 401로 끝낸다(카카오는 우리 키를 알아 이 응답을 받을 일이 없다).
      */
-    @RequestMapping("/api/auth/unlink/kakao", method = [RequestMethod.GET, RequestMethod.POST])
+    @PostMapping("/api/auth/unlink/kakao")
     fun kakao(
         @RequestHeader(HttpHeaders.AUTHORIZATION, required = false) authorization: String?,
         @RequestParam("app_id", required = false) appId: String?,
