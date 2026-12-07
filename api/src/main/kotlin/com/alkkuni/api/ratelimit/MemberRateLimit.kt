@@ -43,7 +43,7 @@ class MemberRateLimitConfig(
 ) : WebMvcConfigurer {
 
     // @WebMvcTest 같은 슬라이스 테스트에는 지표 레지스트리가 없다. 그때는 어디에도 내보내지 않는 레지스트리에 센다
-    private val registry = registry.getIfAvailable { SimpleMeterRegistry() }
+    private val meterRegistry = registry.getIfAvailable { SimpleMeterRegistry() }
 
     // 새 회원 쓰기 API는 여기 한 줄 + application.yaml limits에 한도 하나를 더한다. 버킷은 이름(API 묶음)마다 따로다.
     override fun addInterceptors(registry: InterceptorRegistry) {
@@ -55,7 +55,7 @@ class MemberRateLimitConfig(
         properties.limits[name] ?: error("alkkuni.rate-limit.limits.$name 설정이 없습니다"),
         properties.mode,
         // 한도 초과 횟수. LOG_ONLY에서는 "ENFORCE였다면 막았을" 횟수라 전환 판단 근거가 된다(로그는 회원마다 period에 한 번뿐이라 횟수를 못 센다)
-        Counter.builder("alkkuni.rate.limit.exceeded").tag("limit", name).tag("mode", properties.mode.name).register(registry),
+        Counter.builder("alkkuni.rate.limit.exceeded").tag("limit", name).tag("mode", properties.mode.name).register(meterRegistry),
     )
 }
 

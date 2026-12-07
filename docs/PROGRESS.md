@@ -284,10 +284,11 @@
 
 ### 2026-12-07 (계측 ① 앱 계측, `feat/metrics`)
 - 결정 근거는 노션 "모니터링·알림 구성" 끝 "2026-12-07 보완". 수집기는 Alloy 하나(push), Grafana가 DB에 붙는 경로(5432)는 SQL 대시보드 때까지 열지 않는다.
-- 작업별 마지막 성공 시각을 api 지표로 낸 이유: batch는 한 번 돌고 끝나 Prometheus가 읽을 수 없고, 5432를 열지 않으니 Grafana가 `job_run`을 SQL로 볼 수도 없다. api가 1분마다 `job_run`을 집계해 게이지로 낸다. 알림은 `time() - 값`으로 걸어 실패·미실행(cron 누락, 서버 다운)을 함께 잡는다. DB를 못 읽으면 직전 값을 둔다(그 장애는 헬스 알림이 잡는다).
-- 백업은 batch가 아니라 셸이라 `JobLock`을 지나지 않는다. `backup.sh`가 EXIT trap에서 `job_run`에 SUCCEEDED·FAILED 한 줄을 쓴다. DB가 죽어 못 써도 성공 기록이 없으니 같은 알림에 걸린다. `.env`에 버킷이 없어 시작 전에 끝나는 경우는 기록 없이 끝난다(같은 알림에 걸림).
+- 작업별 마지막 성공 시각을 api 지표로 낸 이유: batch는 한 번 돌고 끝나 Prometheus가 읽을 수 없고, 5432를 열지 않으니 Grafana가 `job_run`을 SQL로 볼 수도 없다. api가 1분마다 `job_run`을 집계해 게이지로 낸다. 알림은 `time() - 값`으로 걸어 실패·미실행(cron 누락, 서버 다운)을 함께 잡는다. 실패 기록만 있는 작업은 0을 낸다(시계열이 없으면 알림이 안 울려 처음부터 계속 실패하는 백업을 못 잡는다, PR #85 리뷰). `job_run`에 한 줄도 없는 새 작업은 여전히 시계열이 없어 ③에서 작업 이름별 `absent()` 규칙을 둔다. DB를 못 읽으면 직전 값을 둔다(그 장애는 헬스 알림이 잡는다).
+- 백업은 batch가 아니라 셸이라 `JobLock`을 지나지 않는다. `backup.sh`가 EXIT trap에서 `job_run`에 SUCCEEDED·FAILED 한 줄을 쓴다. DB가 죽어 못 쓰면 성공 기록이 늘지 않아 같은 알림에 걸린다. trap을 버킷 확인보다 먼저 걸어 `.env`에 버킷이 없는 날도 FAILED가 남는다.
 - 호출 한도 초과는 warn 로그가 회원마다 period에 한 번이라(PR #83 리뷰) 횟수를 셀 수 없어 카운터를 따로 둔다. `@WebMvcTest` 슬라이스에는 `MeterRegistry`가 없어 그때는 내보내지 않는 레지스트리에 센다.
-- 테스트는 기본으로 지표 내보내기를 꺼서 `/actuator/prometheus` 테스트에 `@AutoConfigureMetrics`를 붙였다.
+- 테스트는 기본으로 지표 내보내기를 꺼서 `/actuator/prometheus` 테스트에 `@AutoConfigureMetrics`를 붙였다. 스케줄링은 test 프로필에서 끈다(`MonitoringConfig`). 켜 두면 1분 집계가 테스트의 insert와 겹치고, 캐시된 컨텍스트가 멈춘 DB를 계속 읽어 경고가 쌓인다.
+- actuator 요청(Alloy 수집, Docker 헬스체크 15초마다)은 `http.server.requests`에서 뺀다(`MeterFilter.deny`). 요청 수·p95에 하루 수천 건이 섞이고 히스토그램 시계열만 늘린다.
 - 운영 로그는 JSON으로 바꾸지 않고 기본 텍스트로 둔다. Alloy는 텍스트도 읽고(레벨은 정규식, 스택트레이스는 `stage.multiline`으로 ②에서 처리), 서버에서 `docker compose logs`를 사람이 바로 읽어야 해서다. 필드 검색이 실제로 필요해지면 `logging.structured.format.console` 한 줄로 켠다.
 
 ### 2026-12-07 (3단계 C 연결 해제 웹훅·탈퇴, `feat/unlink-withdraw`)

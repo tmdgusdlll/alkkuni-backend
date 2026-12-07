@@ -35,7 +35,7 @@ class JobLastSuccessMetricsTest(
     }
 
     @Test
-    fun `작업마다 가장 늦은 SUCCEEDED 종료 시각을 epoch 초로 내고 실패만 있는 작업은 내지 않는다`() {
+    fun `작업마다 가장 늦은 SUCCEEDED 종료 시각을 epoch 초로 내고 실패만 있는 작업은 0을 낸다`() {
         run("recall", "SUCCEEDED", "2026-12-01T04:30:10Z")
         run("recall", "SUCCEEDED", "2026-12-02T04:30:10Z") // epoch 1796185810
         run("recall", "FAILED", "2026-12-03T04:30:10Z") // 실패는 보지 않는다
@@ -43,10 +43,14 @@ class JobLastSuccessMetricsTest(
 
         metrics.refresh()
 
+        mvc.get("/actuator/prometheus") // 이 요청이 http.server.requests에 남는지 아래에서 본다
         mvc.get("/actuator/prometheus").andExpect {
             status { isOk() }
             content { string(containsString("alkkuni_job_last_success_seconds{job=\"recall\"} 1.79618581E9")) }
-            content { string(not(containsString("job=\"only-failed\""))) }
+            // 시계열이 없으면 알림이 안 울려 처음부터 계속 실패하는 작업을 못 잡는다
+            content { string(containsString("alkkuni_job_last_success_seconds{job=\"only-failed\"} 0.0")) }
+            // actuator 요청은 요청 지표에서 뺀다(MonitoringConfig)
+            content { string(not(containsString("uri=\"/actuator"))) }
         }
     }
 

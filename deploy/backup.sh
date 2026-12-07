@@ -11,16 +11,13 @@ cd /opt/alkkuni
 umask 077
 compose() { docker compose -f compose.prod.yaml "$@"; }
 
-BUCKET=$(grep '^BACKUP_BUCKET=' .env | cut -d= -f2 | tr -d "'" || true)
-[ -n "$BUCKET" ] || { echo ".env에 BACKUP_BUCKET이 없다" >&2; exit 1; }
-KEY="daily/$(TZ=Asia/Seoul date +%F).dump"
-
 # S3로 바로 흘려보내지 않고 파일로 받는다. 스트림이면 pg_dump가 중간에 실패해도 잘린 덤프가 올라간다.
 start=$(date +%s)
 TMP=$(mktemp /opt/alkkuni/backup.XXXXXX)
 
 # 끝날 때 job_run에 'backup' 한 줄을 남긴다. api가 작업별 마지막 성공 시각 지표로 내고 Grafana가 "26시간째 성공 없음"을 잡는다
-# (JobLastSuccessMetrics). 실패도 FAILED로 남기되, DB가 죽어 못 남겨도 성공 기록이 없으니 같은 알림에 걸린다.
+# (JobLastSuccessMetrics, 성공이 한 번도 없으면 0). 실패도 FAILED로 남기고, DB가 죽어 못 남기면 성공 기록이 안 늘어 같은 알림에 걸린다.
+# 버킷 확인보다 먼저 trap을 걸어 설정 누락으로 끝나는 날도 FAILED가 남게 한다.
 record() {
   local code=$? status=SUCCEEDED
   rm -f "$TMP"
@@ -32,6 +29,10 @@ SQL
   exit "$code"
 }
 trap record EXIT
+
+BUCKET=$(grep '^BACKUP_BUCKET=' .env | cut -d= -f2 | tr -d "'" || true)
+[ -n "$BUCKET" ] || { echo ".env에 BACKUP_BUCKET이 없다" >&2; exit 1; }
+KEY="daily/$(TZ=Asia/Seoul date +%F).dump"
 
 # 계정·DB 이름은 db 컨테이너 환경변수로 읽는다(.env의 비밀번호를 스크립트로 꺼내지 않는다).
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$TMP"
