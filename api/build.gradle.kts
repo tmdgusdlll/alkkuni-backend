@@ -8,6 +8,8 @@ plugins {
 dependencies {
     implementation(project(":core"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // /actuator/prometheus(계측 ①). 앱 EC2의 Alloy가 읽어 모니터링 EC2로 밀어 보낸다(PLANNING.md "모니터링·알림")
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     // Flyway 마이그레이션은 API 배포가 책임진다.
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     // 소셜 로그인(PLANNING.md "인증"). 로그인 상태는 세션, 저장소는 Postgres(spring-session-jdbc, ADR-011)

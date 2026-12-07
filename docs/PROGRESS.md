@@ -99,12 +99,15 @@
     - [ ] 브랜드 인식 넓히기 검토(이름 중간, 표본 정확도)
   - [ ] 인기 순위(MVP 이후, 순서 미정): 날짜별 조회 카운트·`GET /api/home/popular`(조회 시 7일 집계 + CloudFront 60초 캐시, 배치 없음)·k6로 카운트 성능 측정 → 결과로 DB 유지·Redis 도입 결정. PLANNING.md "메인 인기 성분" 2·3
   - [x] ‖ batch 실행 기록(`job_run`, V17): 작업마다 시작·끝·성공 여부·처리 건수·오류를 한 줄씩 남긴다. 계측·알림(아래)의 데이터 출처
-  - [ ] ‖ 계측(기본 배포 메모리 실측 뒤): Micrometer Prometheus·JSON 구조화 로그, 모니터링 EC2(Grafana·Prometheus·Loki, Tailscale 접속), 서비스·서버 대시보드. PLANNING.md "모니터링·알림"
+  - [ ] ‖ 계측(기본 배포 메모리 실측 뒤): Micrometer Prometheus, 모니터링 EC2(Grafana·Prometheus·Loki, Tailscale 접속), 서비스·서버 대시보드. PLANNING.md "모니터링·알림"
+    - [ ] ① 앱 계측(`feat/metrics`, 2026-12-07): api `/actuator/prometheus`(Nginx로 안 냄, 같은 Docker 네트워크의 Alloy만 읽음), `http.server.requests` 히스토그램(5ms~10s, p95용), 작업별 마지막 성공 시각 `alkkuni_job_last_success_seconds{job}`(api가 `job_run`을 1분마다 읽음), 회원 호출 한도 초과 횟수 `alkkuni_rate_limit_exceeded_total{limit,mode}`(LOG_ONLY에서 "막았을" 횟수, ENFORCE 전환 근거), `backup.sh`가 끝날 때 `job_run`에 `backup` 한 줄
+    - [ ] ② 모니터링 서버: 모니터링 EC2 compose(Grafana·Prometheus·Loki), 앱 compose에 Alloy + `config.alloy`, Postgres exporter, 모니터링 EC2 Alloy blackbox(바깥 접속 확인), Nginx 접근 로그에 응답 시간·upstream, ADR-004 예산 수정, PLANNING.md "인바운드 0" 문구 수정(5432는 SQL 대시보드 때만, 노션 "모니터링·알림" 2026-12-07 보완)
+    - [ ] ③ 대시보드 1·2와 ★ 알림 규칙(레포 파일), CloudWatch 상태 검사. 2026-12-08 추가(PLANNING "모니터링·알림"): 바깥 접속★, 프론트 페이지별 5xx·응답 시간, 재시작★, ERROR 로그 수★, 401·403·429 비율, Postgres 연결·락·데드락, 새 작업 `absent()`★
 - [ ] **3단계: 인증 + 서랍** ‖ 회수 매칭(batch)
   - 먼저: 백업(`pg_dump` → S3, 매일 cron, 30일 보관)·복구 훈련(빈 Postgres에 복원, 행 수 대조, 걸린 시간 기록). 5단계에서 당김(2026-11-18), PLANNING.md "백업"
     - [x] 매일 백업(PR #67): `deploy/backup.sh`가 `pg_dump -Fc`를 파일로 받아 `pg_restore -f /dev/null`로 끝까지 풀리는지 본 뒤 백업 전용 버킷 `daily/<KST 날짜>.dump`로 올린다. 원본 버킷과 나눈 이유는 버킷 전체에 30일 수명 주기를 걸기 위해서다(2026-12-01 정함). 로컬 확인: 덤프 16.7MB·3초, 빈 Postgres에 복원 1초, 12개 테이블 행 수 일치(제품 46,255)
       - [x] (직접, 머지 전) 백업 버킷·수명 주기 30일, `alkkuni-ec2`에 `daily/*` `PutObject`, Parameter Store `/alkkuni/prod/BACKUP_BUCKET`
-      - [ ] 백업 실패 알림(계측 단계에서): 지금은 실패가 `cron-backup.log`에만 남는다. 수명 주기는 성공 여부와 상관없이 30일 지난 객체를 지워서, 조용한 실패가 30일 넘게 이어지면 백업이 하나도 남지 않는다. 알림 전까지는 S3 콘솔에서 오늘 날짜 객체를 가끔 본다(PR #67 리뷰)
+      - [ ] 백업 실패 알림(계측 단계에서, ①에서 `job_run` 기록까지 함. 알림 규칙은 ③): 지금은 실패가 `cron-backup.log`에만 남는다. 수명 주기는 성공 여부와 상관없이 30일 지난 객체를 지워서, 조용한 실패가 30일 넘게 이어지면 백업이 하나도 남지 않는다. 알림 전까지는 S3 콘솔에서 오늘 날짜 객체를 가끔 본다(PR #67 리뷰)
       - [x] (배포 뒤, 직접) `backup.sh` 한 번 실행해 S3 객체 확인, root crontab에 `30 20 * * * bash /opt/alkkuni/deploy/backup.sh >> /opt/alkkuni/logs/cron-backup.log 2>&1`(UTC 20:30 = KST 05:30, 증분 04:00·회수 04:30 뒤). 운영 첫 수동 실행 2026-12-01: 15,774,187바이트·4초, crontab 4줄 확인
       - [ ] 2026-12-02 첫 자동 실행 확인: `sudo tail -3 /opt/alkkuni/logs/cron-backup.log`에 `daily/2026-12-02.dump` 완료 줄. 로그 파일은 첫 cron 실행 때 생긴다(수동 실행은 화면에만 찍음)
     - [x] 복구 훈련: 테스트용 EC2에 운영 매일 백업 객체(`daily/<날짜>.dump`)를 그대로 복원하고 행 수 대조·걸린 시간 기록. 아래 부하 테스트의 0단계라 덤프를 따로 뜨지 않는다(2026-12-01). 결과(2026-12-03): `daily/2026-12-03.dump` 복원 3.0초, 운영과 12개 테이블 행 수 모두 일치(제품 46,735)
@@ -278,6 +281,15 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-07 (계측 ① 앱 계측, `feat/metrics`)
+- 결정 근거는 노션 "모니터링·알림 구성" 끝 "2026-12-07 보완". 수집기는 Alloy 하나(push), Grafana가 DB에 붙는 경로(5432)는 SQL 대시보드 때까지 열지 않는다.
+- 작업별 마지막 성공 시각을 api 지표로 낸 이유: batch는 한 번 돌고 끝나 Prometheus가 읽을 수 없고, 5432를 열지 않으니 Grafana가 `job_run`을 SQL로 볼 수도 없다. api가 1분마다 `job_run`을 집계해 게이지로 낸다. 알림은 `time() - 값`으로 걸어 실패·미실행(cron 누락, 서버 다운)을 함께 잡는다. 실패 기록만 있는 작업은 0을 낸다(시계열이 없으면 알림이 안 울려 처음부터 계속 실패하는 백업을 못 잡는다, PR #85 리뷰). `job_run`에 한 줄도 없는 새 작업은 여전히 시계열이 없어 ③에서 작업 이름별 `absent()` 규칙을 둔다. DB를 못 읽으면 직전 값을 둔다(그 장애는 헬스 알림이 잡는다).
+- 백업은 batch가 아니라 셸이라 `JobLock`을 지나지 않는다. `backup.sh`가 EXIT trap에서 `job_run`에 SUCCEEDED·FAILED 한 줄을 쓴다. DB가 죽어 못 쓰면 성공 기록이 늘지 않아 같은 알림에 걸린다. trap을 버킷 확인보다 먼저 걸어 `.env`에 버킷이 없는 날도 FAILED가 남는다.
+- 호출 한도 초과는 warn 로그가 회원마다 period에 한 번이라(PR #83 리뷰) 횟수를 셀 수 없어 카운터를 따로 둔다. `@WebMvcTest` 슬라이스에는 `MeterRegistry`가 없어 그때는 내보내지 않는 레지스트리에 센다.
+- 테스트는 기본으로 지표 내보내기를 꺼서 `/actuator/prometheus` 테스트에 `@AutoConfigureMetrics`를 붙였다. 스케줄링은 test 프로필에서 끈다(`MonitoringConfig`). 켜 두면 1분 집계가 테스트의 insert와 겹치고, 캐시된 컨텍스트가 멈춘 DB를 계속 읽어 경고가 쌓인다.
+- actuator 요청(Alloy 수집, Docker 헬스체크 15초마다)은 `http.server.requests`에서 뺀다(`MeterFilter.deny`). 요청 수·p95에 하루 수천 건이 섞이고 히스토그램 시계열만 늘린다.
+- 운영 로그는 JSON으로 바꾸지 않고 기본 텍스트로 둔다. Alloy는 텍스트도 읽고(레벨은 정규식, 스택트레이스는 `stage.multiline`으로 ②에서 처리), 서버에서 `docker compose logs`를 사람이 바로 읽어야 해서다. 필드 검색이 실제로 필요해지면 `logging.structured.format.console` 한 줄로 켠다.
 
 ### 2026-12-07 (3단계 C 연결 해제 웹훅·탈퇴, `feat/unlink-withdraw`)
 - 회원 삭제를 `MemberWithdrawService` 하나로 모았다. 탈퇴·카카오 웹훅·네이버 알림이 같은 삭제를 쓰고, 없는 회원은 아무 일도 안 해 여러 번 와도 결과가 같다(REVIEW.md "연결 해제 멱등")
