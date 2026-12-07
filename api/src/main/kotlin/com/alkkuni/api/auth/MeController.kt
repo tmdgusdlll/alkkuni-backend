@@ -29,7 +29,7 @@ class MeController(
     fun me(@AuthenticationPrincipal user: OAuth2User, csrfToken: CsrfToken): ResponseEntity<ApiResponse<MeResponse>> {
         csrfToken.token
         // 세션은 남았는데 회원이 지워진 경우(탈퇴 직후 등)는 비로그인으로 본다.
-        val member = user.getAttribute<String>(MemberOAuth2UserService.MEMBER_ID)?.toLongOrNull()
+        val member = user.memberId()
             ?.let { memberRepository.findByIdOrNull(it) }
             ?: throw ApiException(ErrorCode.UNAUTHORIZED)
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(member.toMeResponse()))

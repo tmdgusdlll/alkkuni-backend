@@ -47,3 +47,6 @@ class MemberOAuth2UserService(
         private val log = LoggerFactory.getLogger(MemberOAuth2UserService::class.java)
     }
 }
+
+// 로그인 정보에 적어 둔 회원 ID. 로그인 성공 때 principalOf가 넣는다.
+fun OAuth2User.memberId(): Long? = getAttribute<String>(MemberOAuth2UserService.MEMBER_ID)?.toLongOrNull()
