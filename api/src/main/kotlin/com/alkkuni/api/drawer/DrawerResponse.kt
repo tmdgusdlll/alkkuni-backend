@@ -4,6 +4,7 @@ import com.alkkuni.api.brand.BrandRef
 import com.alkkuni.core.ingredient.entity.Ingredient
 import com.alkkuni.core.product.entity.Product
 import com.alkkuni.core.product.entity.ProductIngredient
+import com.alkkuni.core.product.enums.BasisCheck
 import com.alkkuni.core.product.enums.ParseStatus
 import com.alkkuni.core.product.enums.ProductStatus
 import java.math.BigDecimal
@@ -31,13 +32,15 @@ data class DrawerItemResponse(
     val mainIngredient: DrawerIngredient?,
     // 서로 다른 성분 수(같은 성분 행이 여러 개여도 한 종). 화면은 "외 (이 값 - 1)종"
     val ingredientCount: Int,
+    // mainIngredient 함량이 하루치인지(DAILY·PER_SERVING). 그 밖이면 성분표 기준량당 값이라 화면이 "표시 기준량"을 붙인다(검색 카드와 같다)
+    val basisCheck: BasisCheck?,
     val addedAt: LocalDateTime,
 )
 
 data class DrawerIngredient(
     val name: String,
     // 1일 함량. 계산하지 못했거나 틀릴 수 있는 값(검수 대기 제품, 상한 2배 초과)이면 null이고 화면은 이름만 보여준다.
-    // 상세처럼 경고 배지를 달 자리가 카드에 없어서다.
+    // 상세처럼 경고 배지를 달 자리가 카드에 없어서다. 하루치인지 확인 못 한 값은 basisCheck로 "표시 기준량"을 붙여 보여준다.
     val dailyAmount: BigDecimal?,
     val dailyUnit: String?,
     // 화면 표시 단위("μg"). 상세 응답과 같다
@@ -60,6 +63,7 @@ fun Product.toDrawerItemResponse(
     delisted = status != ProductStatus.ACTIVE,
     mainIngredient = mainIngredient,
     ingredientCount = ingredientCount,
+    basisCheck = basisCheck,
     addedAt = addedAt,
 )
 

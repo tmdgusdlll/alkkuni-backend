@@ -150,7 +150,7 @@ class DrawerApiTest(
     fun `카드 둘째 줄은 성분표 첫 성분과 서로 다른 성분 수다`() {
         val user = login("a")
         // 아연(V11): 상한 35mg, 2배 70mg 초과면 오류 의심
-        val plain = product("멀티팩")
+        val plain = product("멀티팩", basisCheck = "UNREADABLE")
         ingredient(plain, "비타민 D", "0.01")
         ingredient(plain, null, "3", rawName = "미확인성분X")
         ingredient(plain, "비타민 D", "0.01") // 같은 성분 행이 또 있어도(멀티팩) 한 종으로 센다
@@ -168,6 +168,8 @@ class DrawerApiTest(
             jsonPath("$.data.items[0].mainIngredient.dailyUnit") { value("mg") }
             jsonPath("$.data.items[0].mainIngredient.displayUnit") { value("μg") }
             jsonPath("$.data.items[0].ingredientCount") { value(2) }
+            // 하루치인지 확인 못 한 값은 숨기지 않고 화면이 "표시 기준량"을 붙이게 함께 준다
+            jsonPath("$.data.items[0].basisCheck") { value("UNREADABLE") }
             // 틀릴 수 있는 함량은 경고 없이 카드에 싣지 않고 이름만 준다
             jsonPath("$.data.items[1].mainIngredient.name") { value("아연") }
             jsonPath("$.data.items[1].mainIngredient.dailyAmount") { value(null as Any?) }
@@ -201,14 +203,15 @@ class DrawerApiTest(
         imageUrl: String? = null,
         productionQty: Long? = null,
         parseStatus: String = "PARSED",
+        basisCheck: String? = null,
     ): Long =
         jdbc.queryForObject(
             """
-            INSERT INTO product (report_no, name, raw_material, status, parse_status, parser_version, export_only, image_url, production_qty)
-            VALUES (?, ?, false, ?, ?, '1', false, ?, ?) RETURNING id
+            INSERT INTO product (report_no, name, raw_material, status, parse_status, parser_version, export_only, image_url, production_qty, basis_check)
+            VALUES (?, ?, false, ?, ?, '1', false, ?, ?, ?) RETURNING id
             """,
             Long::class.java,
-            "D${seq++}", name, status, parseStatus, imageUrl, productionQty,
+            "D${seq++}", name, status, parseStatus, imageUrl, productionQty, basisCheck,
         )!!
 
     // 사전(ingredient)에 있는 이름이면 연결하고, null이면 원문 이름만 둔다

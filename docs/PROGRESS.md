@@ -142,7 +142,7 @@
     - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
       - [x] 백엔드(`feat/drawer`, 2026-12-07): V27 `drawer_item`, `GET /api/drawer`(`no-store`)·`PUT`·`DELETE /api/drawer/items/{productId}`(로그인·CSRF, 여러 번 보내도 결과 같음), 회원당 20개(넘으면 409 `DRAWER_FULL`), 로그인 시작 `?redirect=/경로` → 로그인 뒤 그 화면(`LoginRedirect`)
       - 프론트와의 약속: 목록 항목은 `productId`·`name`·`brand`·`form`·`imageUrl`·`recentlyProduced`·`delisted`·`addedAt`, 응답 `limit`(20). 상세 정보는 `/products/{productId}`로 넘어가서 본다. `recentlyProduced=false`면 "최근 생산 실적이 없는 제품이에요", `delisted=true`면 "식약처 목록에서 빠진 제품이에요"를 달고 상세로 넘어가지 않는다(상세 API가 404). 상세 화면의 "담김" 표시는 서랍 목록(최대 20개)에서 찾는다(별도 API 없음). 로그인 버튼은 `/oauth2/authorization/{id}?redirect=` 뒤에 `encodeURIComponent(경로+쿼리)`를 붙인다(`/`로 시작, `//`·역슬래시·공백·비ASCII는 버리고 메인으로). 로그인 실패는 지금처럼 `/?loginError=1`이고 돌아갈 화면이 있으면 `&redirect=`(인코딩)가 붙는다. 서랍 프론트 PR에서 `next.config.ts`의 `/login` 넘김이 이 값을 이어받게 하고, 로그인 화면 버튼이 다시 붙인다
-      - [x] 카드 정보(`feat/drawer-card-info`, 2026-12-07): 목록 항목에 `mainIngredient`(성분표 첫 행의 이름·1일 함량·단위·표시 단위)와 `ingredientCount`(서로 다른 성분 수, 화면은 "외 N종"), `GET /api/me`에 `provider`(KAKAO·NAVER·GOOGLE). 검수 대기 제품·상한 2배 초과 함량은 `dailyAmount`가 null이라 카드는 이름만 보여준다
+      - [x] 카드 정보(`feat/drawer-card-info`, 2026-12-07): 목록 항목에 `mainIngredient`(성분표 첫 행의 이름·1일 함량·단위·표시 단위)와 `ingredientCount`(서로 다른 성분 수, 화면은 "외 N종"), `GET /api/me`에 `provider`(KAKAO·NAVER·GOOGLE). 검수 대기 제품·상한 2배 초과 함량은 `dailyAmount`가 null이라 카드는 이름만 보여준다. `basisCheck`도 실어 하루치인지 확인 못 한 함량에 "표시 기준량"을 붙인다(PR #82 리뷰)
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
     - [ ] 프론트: ~~로그인 버튼~~(#34·#35)·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
     - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
@@ -279,6 +279,7 @@
 - 결정(사용자, 프론트 시안 확인 뒤): 서랍 카드 둘째 줄은 "첫 성분 1일 함량 + 외 N종"(초안 6번), 프로필 카드에 로그인 제공자 표시. 제형·담은 날짜는 쓸모가 적어 뺐다
 - 첫 성분은 성분표 첫 행이다. 기준치 대비 %가 큰 성분을 고르면 비타민이 유산균·기능성 원료를 늘 밀어내 제품의 주성분과 어긋난다. 헤모힘처럼 지표 성분(클로로겐산)이 먼저 나오는 제품도 있지만 원문 그대로라 틀린 말은 아니다
 - 카드에는 상세처럼 "검수 대기"·"오류 의심" 배지를 달 자리가 없어, 틀릴 수 있는 함량(검수 대기 제품, 상한 2배 초과)은 응답에서 빼고 이름만 준다(REVIEW.md "틀린 함량을 보여줌")
+- PR #82 리뷰(Important): 분모를 확인 못 한 함량(`basisCheck` UNVERIFIED·UNREADABLE·null, 원료 제외 제품의 77%)을 카드가 1일 함량처럼 보여줄 뻔했다. 숨기면 대부분 카드에서 함량이 사라져 검색 카드처럼 `basisCheck`를 싣고 "표시 기준량"을 붙이기로 했다
 - 제공자를 알려 주는 이유: 계정을 합치지 않아(제공자별 가입) 다른 제공자로 들어오면 서랍이 비어 보인다. 회원당 제공자 계정이 하나라 `social_account.member_id` 인덱스로 한 번 읽는다(세션에는 회원 ID·역할만 두는 원칙 유지)
 
 ### 2026-12-07 (3단계 B 서랍, `feat/drawer`)
