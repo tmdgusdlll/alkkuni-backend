@@ -15,6 +15,7 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     // 권한 부족과 CSRF 토큰 누락·불일치가 함께 쓴다
     FORBIDDEN(HttpStatus.FORBIDDEN, "요청을 처리할 권한이 없습니다."),
     PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "제품을 찾을 수 없습니다."),
+    DRAWER_FULL(HttpStatus.CONFLICT, "서랍이 가득 찼습니다. 다른 제품을 빼고 담아 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     ;
 

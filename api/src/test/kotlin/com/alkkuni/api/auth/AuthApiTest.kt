@@ -173,6 +173,13 @@ class AuthApiTest(
     }
 
     @Test
+    fun `로그인 시작 때 돌아갈 화면을 사이트 안 경로일 때만 세션에 적는다`() {
+        assertEquals("/products/12?tab=1", startLogin("", redirect = "/products/12?tab=1").getAttribute<String>(LoginRedirect.ATTRIBUTE))
+        assertNull(startLogin("", redirect = "//evil.com").getAttribute<String>(LoginRedirect.ATTRIBUTE))
+        assertNull(startLogin("", redirect = "https://evil.com").getAttribute<String>(LoginRedirect.ATTRIBUTE))
+    }
+
+    @Test
     fun `최대 수명이 지난 세션은 비로그인으로 보고 DB에서 지운다`() {
         val member = loginService.login(SocialProfile(AuthProvider.KAKAO, "k", null, false, null))
         val live = loggedInSession(member.id!!, expiresAt = System.currentTimeMillis() + 60_000)
@@ -215,8 +222,8 @@ class AuthApiTest(
     }
 
     // 로그인 시작 요청이 만든 세션을 DB에서 읽는다
-    private fun startLogin(query: String): Session {
-        val result = mvc.get("/oauth2/authorization/kakao$query").andExpect {
+    private fun startLogin(query: String, redirect: String? = null): Session {
+        val result = mvc.get("/oauth2/authorization/kakao$query") { redirect?.let { param(LoginRedirect.PARAM, it) } }.andExpect {
             header { string("Location", containsString("code_challenge=")) } // 직접 만든 시작 처리기도 PKCE를 그대로 쓴다
         }.andReturn()
         val id = String(Base64.getDecoder().decode(result.response.getCookie("SESSION")!!.value))

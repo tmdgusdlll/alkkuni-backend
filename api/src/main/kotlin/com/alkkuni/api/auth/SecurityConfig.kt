@@ -45,22 +45,22 @@ class SecurityConfig(
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         http
             .authorizeHttpRequests {
-                it.requestMatchers("/api/me", "/api/me/**").authenticated()
+                it.requestMatchers("/api/me", "/api/me/**", "/api/drawer", "/api/drawer/**").authenticated()
                     .anyRequest().permitAll()
             }
             .oauth2Login { login ->
                 login.authorizationEndpoint { it.authorizationRequestResolver(rememberChoiceResolver()) }
                 login.userInfoEndpoint { it.userService(memberOAuth2UserService) }
-                // 세션 수명(로그인 유지 여부)을 정한 뒤 프론트로 보낸다. 원래 보던 화면으로 돌아가기는 서랍 PR(B)에서 한다
+                // 세션 수명(로그인 유지 여부)을 정한 뒤 로그인 시작 때 받은 화면(없으면 메인)으로 보낸다(LoginRedirect)
                 login.successHandler { request, response, _ ->
                     loginSessionPolicy.applyOnLogin(request)
-                    response.sendRedirect(frontUrl)
+                    response.sendRedirect(LoginRedirect.successUrl(frontUrl, request))
                 }
                 // 실패 이유(예외 메시지)는 화면에 내보내지 않는다. 제공자 응답이나 사용자 ID가 들어 있을 수 있다.
                 // 오류 코드(authorization_request_not_found 등)는 사용자 정보가 없어 로그에 남긴다. 원인을 가려내는 데 필요하다.
-                login.failureHandler { _, response, ex ->
+                login.failureHandler { request, response, ex ->
                     log.warn("소셜 로그인 실패: {} {}", ex.javaClass.simpleName, (ex as? OAuth2AuthenticationException)?.error?.errorCode)
-                    response.sendRedirect("$frontUrl?loginError=1")
+                    response.sendRedirect(LoginRedirect.failureUrl(frontUrl, request))
                 }
             }
             .logout {
@@ -87,16 +87,21 @@ class SecurityConfig(
         return http.build()
     }
 
-    // 기본 로그인 시작 처리에 "로그인 유지" 선택(?remember=true)을 세션에 적는 일만 더한다
+    // 기본 로그인 시작 처리에 "로그인 유지" 선택(?remember=true)과 돌아갈 화면(?redirect=)을 세션에 적는 일만 더한다
     private fun rememberChoiceResolver(): OAuth2AuthorizationRequestResolver {
         val delegate = DefaultOAuth2AuthorizationRequestResolver(clientRegistrationRepository, "/oauth2/authorization")
         return object : OAuth2AuthorizationRequestResolver {
             override fun resolve(request: HttpServletRequest): OAuth2AuthorizationRequest? =
-                delegate.resolve(request)?.also { loginSessionPolicy.rememberChoice(request) }
+                delegate.resolve(request)?.also { rememberStart(request) }
 
             override fun resolve(request: HttpServletRequest, clientRegistrationId: String): OAuth2AuthorizationRequest? =
-                delegate.resolve(request, clientRegistrationId)?.also { loginSessionPolicy.rememberChoice(request) }
+                delegate.resolve(request, clientRegistrationId)?.also { rememberStart(request) }
         }
+    }
+
+    private fun rememberStart(request: HttpServletRequest) {
+        loginSessionPolicy.rememberChoice(request)
+        LoginRedirect.remember(request)
     }
 
     private fun HttpServletResponse.writeError(code: ErrorCode) {
