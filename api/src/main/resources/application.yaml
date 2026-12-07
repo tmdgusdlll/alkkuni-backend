@@ -78,6 +78,23 @@ spring:
       connect-timeout: 2s
       read-timeout: 3s
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # prometheus는 같은 Docker 네트워크의 Alloy만 읽는다. Nginx는 /actuator/health 하나만 api로 넘겨서
+        # 바깥에서 /actuator/prometheus를 부르면 web(Next.js)으로 가 404다(deploy/nginx/default.conf)
+        include: health, prometheus
+  metrics:
+    distribution:
+      # 엔드포인트별 p95를 Prometheus에서 계산하려고 히스토그램 버킷을 낸다. 범위를 좁혀 버킷 수(시계열 수)를 줄인다
+      percentiles-histogram:
+        http.server.requests: true
+      minimum-expected-value:
+        http.server.requests: 5ms
+      maximum-expected-value:
+        http.server.requests: 10s
+
 server:
   servlet:
     session:

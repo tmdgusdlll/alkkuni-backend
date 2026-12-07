@@ -7,6 +7,10 @@ import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.springframework.beans.factory.ObjectProvider
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
@@ -33,7 +37,13 @@ import java.time.Duration
  */
 @Configuration
 @EnableConfigurationProperties(RateLimitProperties::class)
-class MemberRateLimitConfig(private val properties: RateLimitProperties) : WebMvcConfigurer {
+class MemberRateLimitConfig(
+    private val properties: RateLimitProperties,
+    registry: ObjectProvider<MeterRegistry>,
+) : WebMvcConfigurer {
+
+    // @WebMvcTest 같은 슬라이스 테스트에는 지표 레지스트리가 없다. 그때는 어디에도 내보내지 않는 레지스트리에 센다
+    private val registry = registry.getIfAvailable { SimpleMeterRegistry() }
 
     // 새 회원 쓰기 API는 여기 한 줄 + application.yaml limits에 한도 하나를 더한다. 버킷은 이름(API 묶음)마다 따로다.
     override fun addInterceptors(registry: InterceptorRegistry) {
@@ -44,6 +54,8 @@ class MemberRateLimitConfig(private val properties: RateLimitProperties) : WebMv
         name,
         properties.limits[name] ?: error("alkkuni.rate-limit.limits.$name 설정이 없습니다"),
         properties.mode,
+        // 한도 초과 횟수. LOG_ONLY에서는 "ENFORCE였다면 막았을" 횟수라 전환 판단 근거가 된다(로그는 회원마다 period에 한 번뿐이라 횟수를 못 센다)
+        Counter.builder("alkkuni.rate.limit.exceeded").tag("limit", name).tag("mode", properties.mode.name).register(registry),
     )
 }
 
@@ -69,6 +81,7 @@ class MemberRateLimitInterceptor(
     private val name: String,
     private val limit: RateLimit,
     private val mode: RateLimitMode,
+    private val exceeded: Counter,
 ) : HandlerInterceptor {
 
     // ponytail: 단일 인스턴스 메모리 버킷. api를 여러 대로 늘리면 공유 저장소(Postgres/Redis) 버킷으로 옮긴다(그 전엔 한도가 대수만큼 커진다).
@@ -85,6 +98,7 @@ class MemberRateLimitInterceptor(
         val memberId = (SecurityContextHolder.getContext().authentication?.principal as? OAuth2User)?.memberId() ?: return true
         val probe = buckets.get(memberId) { newBucket() }.tryConsumeAndReturnRemaining(1)
         if (probe.isConsumed) return true
+        exceeded.increment()
 
         // 회원 id·경로 패턴·한도만 남긴다. 이메일·토큰·요청 바디는 남기지 않는다(REVIEW.md).
         if (logged.asMap().putIfAbsent(memberId, true) == null) {
