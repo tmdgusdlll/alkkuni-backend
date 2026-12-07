@@ -13,3 +13,9 @@ spring:
           google:
             client-id: test-google
             client-secret: test-google-secret
+
+alkkuni:
+  auth:
+    kakao:
+      admin-key: test-kakao-admin-key
+      app-id: "1234567"
