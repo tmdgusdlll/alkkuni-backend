@@ -17,4 +17,7 @@ interface MemberRepository : JpaRepository<Member, Long> {
 
 interface SocialAccountRepository : JpaRepository<SocialAccount, Long> {
     fun findByProviderAndProviderUserId(provider: AuthProvider, providerUserId: String): SocialAccount?
+
+    // 회원의 제공자 계정. 지금은 계정을 합치지 않아(같은 이메일도 제공자별 가입) 회원당 하나다
+    fun findFirstByMemberIdOrderById(memberId: Long): SocialAccount?
 }

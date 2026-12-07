@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.put
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import java.math.BigDecimal
 import kotlin.test.assertEquals
 
 // 서랍 담기·빼기·목록을 실제 DB로 확인한다.
@@ -46,6 +47,7 @@ class DrawerApiTest(
     @BeforeEach
     fun clean() {
         jdbc.update("DELETE FROM member") // drawer_item은 ON DELETE CASCADE
+        jdbc.update("DELETE FROM product_ingredient")
         jdbc.update("DELETE FROM product")
     }
 
@@ -145,6 +147,38 @@ class DrawerApiTest(
     }
 
     @Test
+    fun `카드 둘째 줄은 성분표 첫 성분과 서로 다른 성분 수다`() {
+        val user = login("a")
+        // 아연(V11): 상한 35mg, 2배 70mg 초과면 오류 의심
+        val plain = product("멀티팩")
+        ingredient(plain, "비타민 D", "0.01")
+        ingredient(plain, null, "3", rawName = "미확인성분X")
+        ingredient(plain, "비타민 D", "0.01") // 같은 성분 행이 또 있어도(멀티팩) 한 종으로 센다
+        val suspect = product("오류 의심")
+        ingredient(suspect, "아연", "100")
+        ingredient(suspect, "비타민 D", "0.01")
+        val review = product("검수 대기", parseStatus = "NEEDS_REVIEW")
+        ingredient(review, "아연", "8.5")
+        val empty = product("성분 없음")
+        listOf(empty, review, suspect, plain).forEach { mvc.put("/api/drawer/items/$it") { with(user); with(csrf()) } }
+
+        mvc.get("/api/drawer") { with(user) }.andExpect {
+            jsonPath("$.data.items[0].mainIngredient.name") { value("비타민 D") }
+            jsonPath("$.data.items[0].mainIngredient.dailyAmount") { value(0.01) }
+            jsonPath("$.data.items[0].mainIngredient.dailyUnit") { value("mg") }
+            jsonPath("$.data.items[0].mainIngredient.displayUnit") { value("μg") }
+            jsonPath("$.data.items[0].ingredientCount") { value(2) }
+            // 틀릴 수 있는 함량은 경고 없이 카드에 싣지 않고 이름만 준다
+            jsonPath("$.data.items[1].mainIngredient.name") { value("아연") }
+            jsonPath("$.data.items[1].mainIngredient.dailyAmount") { value(null as Any?) }
+            jsonPath("$.data.items[1].ingredientCount") { value(2) }
+            jsonPath("$.data.items[2].mainIngredient.dailyAmount") { value(null as Any?) }
+            jsonPath("$.data.items[3].mainIngredient") { value(null as Any?) }
+            jsonPath("$.data.items[3].ingredientCount") { value(0) }
+        }
+    }
+
+    @Test
     fun `세션은 남았는데 회원이 지워졌으면 목록·담기 모두 401이다`() {
         val id = product("루테인")
         val gone = oauth2Login().oauth2User(principal(999_999))
@@ -161,15 +195,33 @@ class DrawerApiTest(
         MemberOAuth2UserService.MEMBER_ID,
     )
 
-    private fun product(name: String, status: String = "ACTIVE", imageUrl: String? = null, productionQty: Long? = null): Long =
+    private fun product(
+        name: String,
+        status: String = "ACTIVE",
+        imageUrl: String? = null,
+        productionQty: Long? = null,
+        parseStatus: String = "PARSED",
+    ): Long =
         jdbc.queryForObject(
             """
             INSERT INTO product (report_no, name, raw_material, status, parse_status, parser_version, export_only, image_url, production_qty)
-            VALUES (?, ?, false, ?, 'PARSED', '1', false, ?, ?) RETURNING id
+            VALUES (?, ?, false, ?, ?, '1', false, ?, ?) RETURNING id
             """,
             Long::class.java,
-            "D${seq++}", name, status, imageUrl, productionQty,
+            "D${seq++}", name, status, parseStatus, imageUrl, productionQty,
         )!!
+
+    // 사전(ingredient)에 있는 이름이면 연결하고, null이면 원문 이름만 둔다
+    private fun ingredient(productId: Long, ingredientName: String?, dailyAmount: String, rawName: String = ingredientName!!) {
+        jdbc.update(
+            """
+            INSERT INTO product_ingredient (product_id, ingredient_id, raw_name, amount, unit, basis_amount, basis_unit,
+                                            extraction_method, parser_version, daily_amount, daily_unit)
+            VALUES (?, (SELECT id FROM ingredient WHERE name = ?), ?, ?, 'mg', 1, '일', 'RULE', '1', ?, 'mg')
+            """,
+            productId, ingredientName, rawName, BigDecimal(dailyAmount), BigDecimal(dailyAmount),
+        )
+    }
 
     private fun count(): Int = jdbc.queryForObject("SELECT count(*) FROM drawer_item", Int::class.java)!!
 }

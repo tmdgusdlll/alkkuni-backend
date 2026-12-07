@@ -1,8 +1,12 @@
 package com.alkkuni.api.drawer
 
 import com.alkkuni.api.brand.BrandRef
+import com.alkkuni.core.ingredient.entity.Ingredient
 import com.alkkuni.core.product.entity.Product
+import com.alkkuni.core.product.entity.ProductIngredient
+import com.alkkuni.core.product.enums.ParseStatus
 import com.alkkuni.core.product.enums.ProductStatus
+import java.math.BigDecimal
 import java.time.LocalDateTime
 
 data class DrawerResponse(
@@ -10,7 +14,7 @@ data class DrawerResponse(
     val limit: Int,
 )
 
-// 목록에는 사진·이름·브랜드만 둔다. 자세한 정보는 상세 화면(/products/{productId})에서 본다.
+// 목록에는 사진·이름·브랜드·첫 성분만 둔다. 자세한 정보는 상세 화면(/products/{productId})에서 본다.
 data class DrawerItemResponse(
     val productId: Long,
     val name: String,
@@ -23,11 +27,30 @@ data class DrawerItemResponse(
     val recentlyProduced: Boolean,
     // 식약처 목록에서 빠진 제품. 상세 API가 404라 화면은 상세로 넘어가지 않고 "식약처 목록에서 빠진 제품이에요"를 단다.
     val delisted: Boolean,
+    // 카드 둘째 줄 "비타민 C 1,000mg 외 N종". 성분표 첫 행이고, 성분표가 비었으면 null
+    val mainIngredient: DrawerIngredient?,
+    // 서로 다른 성분 수(같은 성분 행이 여러 개여도 한 종). 화면은 "외 (이 값 - 1)종"
+    val ingredientCount: Int,
     val addedAt: LocalDateTime,
 )
 
+data class DrawerIngredient(
+    val name: String,
+    // 1일 함량. 계산하지 못했거나 틀릴 수 있는 값(검수 대기 제품, 상한 2배 초과)이면 null이고 화면은 이름만 보여준다.
+    // 상세처럼 경고 배지를 달 자리가 카드에 없어서다.
+    val dailyAmount: BigDecimal?,
+    val dailyUnit: String?,
+    // 화면 표시 단위("μg"). 상세 응답과 같다
+    val displayUnit: String?,
+)
+
 // ponytail: 실적을 받기 전 신고된 신제품도 recentlyProduced=false다. 신제품 안내가 따로 필요하면 salesTier의 신제품 조건을 가져온다.
-fun Product.toDrawerItemResponse(brand: BrandRef?, addedAt: LocalDateTime) = DrawerItemResponse(
+fun Product.toDrawerItemResponse(
+    brand: BrandRef?,
+    mainIngredient: DrawerIngredient?,
+    ingredientCount: Int,
+    addedAt: LocalDateTime,
+) = DrawerItemResponse(
     productId = requireNotNull(id),
     name = name,
     brand = brand,
@@ -35,5 +58,17 @@ fun Product.toDrawerItemResponse(brand: BrandRef?, addedAt: LocalDateTime) = Dra
     imageUrl = imageUrl,
     recentlyProduced = (productionQty ?: 0) > 0,
     delisted = status != ProductStatus.ACTIVE,
+    mainIngredient = mainIngredient,
+    ingredientCount = ingredientCount,
     addedAt = addedAt,
 )
+
+fun ProductIngredient.toDrawerIngredient(ingredient: Ingredient?, parseStatus: ParseStatus): DrawerIngredient {
+    val trusted = parseStatus != ParseStatus.NEEDS_REVIEW && ingredient?.exceedsUpperLimit(dailyAmount, dailyUnit) != true
+    return DrawerIngredient(
+        name = ingredient?.displayName ?: rawName,
+        dailyAmount = dailyAmount.takeIf { trusted },
+        dailyUnit = dailyUnit.takeIf { trusted && dailyAmount != null },
+        displayUnit = ingredient?.displayUnit,
+    )
+}

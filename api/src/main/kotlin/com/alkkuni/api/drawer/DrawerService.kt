@@ -6,8 +6,11 @@ import com.alkkuni.api.common.ErrorCode
 import com.alkkuni.core.brand.repository.BrandRepository
 import com.alkkuni.core.drawer.entity.DrawerItem
 import com.alkkuni.core.drawer.repository.DrawerItemRepository
+import com.alkkuni.core.ingredient.IngredientName
+import com.alkkuni.core.ingredient.repository.IngredientRepository
 import com.alkkuni.core.member.repository.MemberRepository
 import com.alkkuni.core.product.enums.ProductStatus
+import com.alkkuni.core.product.repository.ProductIngredientRepository
 import com.alkkuni.core.product.repository.ProductRepository
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -24,6 +27,8 @@ class DrawerService(
     private val memberRepository: MemberRepository,
     private val productRepository: ProductRepository,
     private val brandRepository: BrandRepository,
+    private val productIngredientRepository: ProductIngredientRepository,
+    private val ingredientRepository: IngredientRepository,
     private val clock: Clock,
 ) {
 
@@ -34,10 +39,20 @@ class DrawerService(
         val items = drawerItemRepository.findAllByMemberIdOrderByCreatedAtDescIdDesc(memberId)
         val products = productRepository.findAllById(items.map { it.productId }).associateBy { requireNotNull(it.id) }
         val brands = brandRepository.refsOf(products.values.map { it.brandId })
+        // 성분표 순서(id) 그대로. 최대 LIMIT개 제품이라 한 번에 읽는다
+        val rows = productIngredientRepository.findAllByProductIdInOrderById(products.keys).groupBy { it.productId }
+        val dict = ingredientRepository.findAllById(rows.values.flatten().mapNotNull { it.ingredientId }.toSet()).associateBy { it.id }
         // product_id는 FK라 제품이 없을 수 없다
         val responses = items.map { item ->
             val product = products.getValue(item.productId)
-            product.toDrawerItemResponse(product.brandId?.let(brands::get), item.createdAt)
+            val productRows = rows[item.productId].orEmpty()
+            product.toDrawerItemResponse(
+                brand = product.brandId?.let(brands::get),
+                mainIngredient = productRows.firstOrNull()?.let { it.toDrawerIngredient(it.ingredientId?.let(dict::get), product.parseStatus) },
+                // 비교 화면과 같은 묶음 키: 사전 id, 없으면 정규화한 원문 이름
+                ingredientCount = productRows.distinctBy { it.ingredientId ?: IngredientName.normalize(it.rawName) }.size,
+                addedAt = item.createdAt,
+            )
         }
         return DrawerResponse(responses, LIMIT)
     }

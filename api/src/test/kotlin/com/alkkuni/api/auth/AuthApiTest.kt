@@ -121,6 +121,7 @@ class AuthApiTest(
             jsonPath("$.data.email") { value("a@gmail.com") }
             jsonPath("$.data.emailVerified") { value(true) }
             jsonPath("$.data.role") { value("USER") }
+            jsonPath("$.data.provider") { value("GOOGLE") }
         }
     }
 
