@@ -132,16 +132,18 @@
     - [ ] 측정 뒤 검색 엔진 공개(프론트 PROGRESS "검색 엔진 공개" → "공개 때"). sitemap 1차 상세 수를 N에 맞춘다
       - [x] sitemap용 제품 id API(`GET /api/products/sitemap`, 2026-12-05, `feat/sitemap-product-ids`, PR #77): 판매 추정이거나 상세 구매 링크가 있는 제품의 id만 낸다(로컬 12,071개). 프론트 `app/sitemap.ts`가 부른다
   - 순서(2026-12-06 정함): A 소셜 로그인 → B 서랍 → C 연결 해제 웹훅·탈퇴 → D 회원 단위 호출 제한. 감사 로그(`admin_audit_log`)는 쓰는 곳(관리자 수정 API)이 4단계라 그때 만든다. 3단계에는 `Member.role`만 둔다
-    - [ ] A 소셜 로그인(`feat/social-login`): V26 `member`·`social_account`·Spring Session 테이블, 카카오·네이버·구글(`/oauth2/authorization/{id}` → `/login/oauth2/code/{id}` → 프론트 주소), `GET /api/me`, `POST /api/auth/logout`, CSRF(`XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더), 401·403 JSON, Nginx 로그인 경로, 운영 `forward-headers-strategy`·리다이렉트 주소 고정
-      - [ ] (직접, 머지 전) 로컬 `.env`에 세 제공자 키를 넣고 실제 로그인 확인. Parameter Store `/alkkuni/prod/`에 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`·`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`·`GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET` 추가. 없으면 compose `:?`에서 배포가 실패한다
-      - [ ] (배포 뒤) 운영에서 세 제공자 로그인, api 재시작 뒤에도 로그인 유지, 응답 쿠키 `Secure` 확인
+    - [x] A 소셜 로그인(`feat/social-login`): V26 `member`·`social_account`·Spring Session 테이블, 카카오·네이버·구글(`/oauth2/authorization/{id}` → `/login/oauth2/code/{id}` → 프론트 주소), `GET /api/me`, `POST /api/auth/logout`, CSRF(`XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더), 401·403 JSON, Nginx 로그인 경로, 운영 `forward-headers-strategy`·리다이렉트 주소 고정
+      - [x] (직접, 머지 전) 로컬 `.env`에 세 제공자 키를 넣고 실제 로그인 확인. Parameter Store `/alkkuni/prod/`에 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`·`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`·`GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET` 추가. 없으면 compose `:?`에서 배포가 실패한다
+      - [x] (배포 뒤) 운영에서 세 제공자 로그인, api 재시작 뒤에도 로그인 유지, 응답 쿠키 `Secure` 확인 (2026-12-07, 프론트 #34·#35 배포 뒤 사용자 확인)
       - 프론트와의 약속: 로그인 여부·CSRF 토큰은 **브라우저에서** `GET /api/me`로 받는다(Next 서버에서 부르면 쿠키가 브라우저에 안 온다). 쓰기 요청은 `X-XSRF-TOKEN` 헤더에 `XSRF-TOKEN` 쿠키 값. 로그인 실패는 `?loginError=1`. 세션 무활동 시간은 쿠키를 실은 api 요청으로만 늘어난다(화면은 Next 서버가 쿠키 없이 그린다)
       - 남긴 것(PR #80 리뷰): 제공자 액세스 토큰은 Spring 기본(api 메모리, 회원당 하나라 늘지 않음)에 둔다. 네이버 탈퇴 때 토큰 삭제 요청에 필요해 저장 위치는 C에서 정한다. Spring Security 버전을 올리면 세션 직렬화가 달라져 기존 세션을 못 읽을 수 있다(그때 한 번 로그아웃, 받아들임)
       - [x] (직접) CloudFront 보안 응답 헤더(2026-12-06): 동작 3개(`/_next/static/*`·`/api/*`·기본)에 관리형 `SecurityHeadersPolicy`. 전에는 보안 헤더가 하나도 없었다. 운영 확인: 화면·API·정적 파일 모두 `Strict-Transport-Security: max-age=31536000`(includeSubDomains 없음)·`X-Frame-Options: SAMEORIGIN`·`X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`. nosniff 뒤 JS·CSS·아이콘 형식 정상. HSTS는 정책을 떼도 1년간 브라우저에 남는다
       - [ ] CSP(프론트): Next 인라인 스크립트 때문에 `script-src 'self'`만 걸면 화면이 깨진다. 요청마다 nonce를 만드는 미들웨어로 한다. 처음엔 `Content-Security-Policy-Report-Only`로 깨지는 곳을 본 뒤 차단으로. 서랍이 생기면 XSS로 남의 서랍을 바꿀 수 있어 그 전후로 한다. 보안 점검 표: 노션 "보안 구성: 요청 흐름과 공격별 방어"
     - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
+      - [x] 백엔드(`feat/drawer`, 2026-12-07): V27 `drawer_item`, `GET /api/drawer`(`no-store`)·`PUT`·`DELETE /api/drawer/items/{productId}`(로그인·CSRF, 여러 번 보내도 결과 같음), 회원당 20개(넘으면 409 `DRAWER_FULL`), 로그인 시작 `?redirect=/경로` → 로그인 뒤 그 화면(`LoginRedirect`)
+      - 프론트와의 약속: 목록 항목은 `productId`·`name`·`brand`·`form`·`imageUrl`·`recentlyProduced`·`delisted`·`addedAt`, 응답 `limit`(20). 상세 정보는 `/products/{productId}`로 넘어가서 본다. `recentlyProduced=false`면 "최근 생산 실적이 없는 제품이에요", `delisted=true`면 "식약처 목록에서 빠진 제품이에요"를 달고 상세로 넘어가지 않는다(상세 API가 404). 상세 화면의 "담김" 표시는 서랍 목록(최대 20개)에서 찾는다(별도 API 없음). 로그인 버튼은 `/oauth2/authorization/{id}?redirect=` 뒤에 `encodeURIComponent(경로+쿼리)`를 붙인다(`/`로 시작, `//`·역슬래시·공백·비ASCII는 버리고 메인으로)
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
-    - [ ] 프론트: 로그인 버튼·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
+    - [ ] 프론트: ~~로그인 버튼~~(#34·#35)·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
     - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
   - 회원 단위 호출 제한(Bucket4j, PLANNING.md "보안 운영" 2겹): 서랍 쓰기·알림 설정·이메일 발송 요청부터. 처음엔 로그만 남기는 모드로 한도 확인
 - [ ] **4단계: 회수 알림** ‖ 관리자·검수 API
@@ -271,6 +273,15 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-07 (3단계 B 서랍, `feat/drawer`)
+- 결정(사용자): 서랍 한도는 20개로 시작해 필요하면 늘린다. 목록은 사진·이름·브랜드만 두고 누르면 상세 화면. 판매가 끝난 듯한 제품도 담을 수 있게 하고 안내 문구를 단다. 문구는 "판매 중단"이라고 단정하지 않는다(판매 추정 정밀도 84%라 팔리는 제품에 틀린 말을 할 수 있다). 생산실적이 없으면 "최근 생산 실적이 없는 제품", 식약처 목록에서 빠지면(`DELETED`) "식약처 목록에서 빠진 제품"
+- `DELETED` 제품은 새로 담지 않는다(404, 검색·상세에도 안 나온다). 이미 담긴 것은 목록에 남긴다. 회수 알림은 단종 제품에도 가야 해서다
+- 한도는 회원 행을 잠그고(`SELECT … FOR UPDATE`) 센다. 동시에 담기를 눌러도 20개를 넘지 않고, 세션만 남은 탈퇴 회원은 같은 조회에서 401이 된다
+- 담기를 `POST`가 아니라 `PUT /api/drawer/items/{productId}`로 했다. 같은 요청을 여러 번 보내도 결과가 같다(이미 담긴 제품은 204, 한도가 차 있어도 204)
+- 로그인 뒤 돌아갈 화면: 로그인 시작 때 `?redirect=`를 세션에 두고 성공 때 프론트 주소 뒤에 붙인다. 프론트 주소 뒤라 다른 호스트로는 못 가지만 `//`·역슬래시·공백·제어 문자·비ASCII는 버린다(헤더 분리, 브라우저별 해석 차이)
+- 배치 테스트 6개가 `TRUNCATE product`로 정리하다 새 FK에 막혀 정리 목록에 `drawer_item`을 넣었다. 운영 코드·스크립트에는 `TRUNCATE`가 없다(확인함)
+- sitemap: Search Console "가져올 수 없음". 구글 sitemap 작성 문서 기준(5만 URL·50MB, UTF-8, 절대 URL, robots.txt 등록, canonical 일치)과 Googlebot UA 요청이 모두 맞아 sitemap은 그대로 두고 사용자가 삭제 후 재제출했다. nginx 로그로 Google의 실제 요청 여부를 확인 중
 
 ### 2026-12-06 (3단계 시작: 소셜 로그인, `feat/social-login`)
 - 결정(사용자): 감사 로그는 4단계로. 이메일은 3단계에서 제공자가 준 값과 인증 여부만 저장하고(없으면 NULL, 가입·서랍은 됨), 직접 입력·확인 메일은 4단계 알림 설정 때 만든다. 직접 입력한 주소를 확인 없이 쓰면 오타로 알림이 사라지거나 반송률이 올라 SES 발송이 막힐 수 있어서다. 인앱 브라우저 구글 로그인은 프론트에서 처리한다(PLANNING.md "인증")
