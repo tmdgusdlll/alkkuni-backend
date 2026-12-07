@@ -101,8 +101,8 @@
   - [x] ‖ batch 실행 기록(`job_run`, V17): 작업마다 시작·끝·성공 여부·처리 건수·오류를 한 줄씩 남긴다. 계측·알림(아래)의 데이터 출처
   - [ ] ‖ 계측(기본 배포 메모리 실측 뒤): Micrometer Prometheus, 모니터링 EC2(Grafana·Prometheus·Loki, Tailscale 접속), 서비스·서버 대시보드. PLANNING.md "모니터링·알림"
     - [ ] ① 앱 계측(`feat/metrics`, 2026-12-07): api `/actuator/prometheus`(Nginx로 안 냄, 같은 Docker 네트워크의 Alloy만 읽음), `http.server.requests` 히스토그램(5ms~10s, p95용), 작업별 마지막 성공 시각 `alkkuni_job_last_success_seconds{job}`(api가 `job_run`을 1분마다 읽음), 회원 호출 한도 초과 횟수 `alkkuni_rate_limit_exceeded_total{limit,mode}`(LOG_ONLY에서 "막았을" 횟수, ENFORCE 전환 근거), `backup.sh`가 끝날 때 `job_run`에 `backup` 한 줄
-    - [ ] ② 모니터링 서버: 모니터링 EC2 compose(Grafana·Prometheus·Loki), 앱 compose에 Alloy + `config.alloy`, ADR-004 예산 수정, PLANNING.md "인바운드 0" 문구 수정(5432는 SQL 대시보드 때만, 노션 "모니터링·알림" 2026-12-07 보완)
-    - [ ] ③ 대시보드 1·2와 ★ 알림 규칙(레포 파일), CloudWatch 상태 검사
+    - [ ] ② 모니터링 서버: 모니터링 EC2 compose(Grafana·Prometheus·Loki), 앱 compose에 Alloy + `config.alloy`, Postgres exporter, 모니터링 EC2 Alloy blackbox(바깥 접속 확인), Nginx 접근 로그에 응답 시간·upstream, ADR-004 예산 수정, PLANNING.md "인바운드 0" 문구 수정(5432는 SQL 대시보드 때만, 노션 "모니터링·알림" 2026-12-07 보완)
+    - [ ] ③ 대시보드 1·2와 ★ 알림 규칙(레포 파일), CloudWatch 상태 검사. 2026-12-08 추가(PLANNING "모니터링·알림"): 바깥 접속★, 프론트 페이지별 5xx·응답 시간, 재시작★, ERROR 로그 수★, 401·403·429 비율, Postgres 연결·락·데드락, 새 작업 `absent()`★
 - [ ] **3단계: 인증 + 서랍** ‖ 회수 매칭(batch)
   - 먼저: 백업(`pg_dump` → S3, 매일 cron, 30일 보관)·복구 훈련(빈 Postgres에 복원, 행 수 대조, 걸린 시간 기록). 5단계에서 당김(2026-11-18), PLANNING.md "백업"
     - [x] 매일 백업(PR #67): `deploy/backup.sh`가 `pg_dump -Fc`를 파일로 받아 `pg_restore -f /dev/null`로 끝까지 풀리는지 본 뒤 백업 전용 버킷 `daily/<KST 날짜>.dump`로 올린다. 원본 버킷과 나눈 이유는 버킷 전체에 30일 수명 주기를 걸기 위해서다(2026-12-01 정함). 로컬 확인: 덤프 16.7MB·3초, 빈 Postgres에 복원 1초, 12개 테이블 행 수 일치(제품 46,255)
