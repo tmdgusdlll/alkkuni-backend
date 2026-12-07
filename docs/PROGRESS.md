@@ -144,7 +144,7 @@
       - 프론트와의 약속: 목록 항목은 `productId`·`name`·`brand`·`form`·`imageUrl`·`recentlyProduced`·`delisted`·`addedAt`, 응답 `limit`(20). 상세 정보는 `/products/{productId}`로 넘어가서 본다. `recentlyProduced=false`면 "최근 생산 실적이 없는 제품이에요", `delisted=true`면 "식약처 목록에서 빠진 제품이에요"를 달고 상세로 넘어가지 않는다(상세 API가 404). 상세 화면의 "담김" 표시는 서랍 목록(최대 20개)에서 찾는다(별도 API 없음). 로그인 버튼은 `/oauth2/authorization/{id}?redirect=` 뒤에 `encodeURIComponent(경로+쿼리)`를 붙인다(`/`로 시작, `//`·역슬래시·공백·비ASCII는 버리고 메인으로). 로그인 실패는 지금처럼 `/?loginError=1`이고 돌아갈 화면이 있으면 `&redirect=`(인코딩)가 붙는다. 서랍 프론트 PR에서 `next.config.ts`의 `/login` 넘김이 이 값을 이어받게 하고, 로그인 화면 버튼이 다시 붙인다
       - [x] 카드 정보(`feat/drawer-card-info`, 2026-12-07): 목록 항목에 `mainIngredient`(성분표 첫 행의 이름·1일 함량·단위·표시 단위)와 `ingredientCount`(서로 다른 성분 수, 화면은 "외 N종"), `GET /api/me`에 `provider`(KAKAO·NAVER·GOOGLE). 검수 대기 제품·상한 2배 초과 함량은 `dailyAmount`가 null이라 카드는 이름만 보여준다. `basisCheck`도 실어 하루치인지 확인 못 한 함량에 "표시 기준량"을 붙인다(PR #82 리뷰)
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
-      - 백엔드(`feat/unlink-withdraw`, 구현, 배포 전): `DELETE /api/me`(탈퇴), 카카오 `POST /api/auth/unlink/kakao`(콘솔도 POST로 등록), 네이버 `POST /api/auth/unlink/naver`(가이드 4.4에 알림이 있음). 회원 삭제는 `MemberWithdrawService` 한 곳(회원 행 삭제 → 소셜 계정·서랍 CASCADE, 세션은 `PRINCIPAL_NAME`으로 같은 트랜잭션). 구글 RISC는 보류(PLANNING.md "인증")
+      - 백엔드(`feat/unlink-withdraw`, PR #84 리뷰·보안 리뷰 끝, 배포 전): `DELETE /api/me`(탈퇴), 카카오 `POST /api/auth/unlink/kakao`(콘솔도 POST로 등록), 네이버 `POST /api/auth/unlink/naver`(가이드 4.4에 알림이 있음). 회원 삭제는 `MemberWithdrawService` 한 곳(회원 행 삭제 → 소셜 계정·서랍 CASCADE, 세션은 `PRINCIPAL_NAME`으로 같은 트랜잭션). 구글 RISC는 보류(PLANNING.md "인증")
       - [ ] (직접, 배포 전) Parameter Store `/alkkuni/prod/`에 `KAKAO_ADMIN_KEY`·`KAKAO_APP_ID` 추가(없으면 compose `:?`에서 배포 실패), 로컬 `.env`에도
       - [ ] (배포 뒤) 카카오 콘솔 연결 해제 웹훅·네이버 개발자센터 연결끊기 Callback URL에 `https://kuromi.click/api/auth/unlink/{kakao|naver}` 등록, 실제 연결 끊기로 회원 삭제 확인
     - [ ] 프론트: ~~로그인 버튼~~(#34·#35)·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
@@ -288,6 +288,7 @@
 - 네이버 `timestamp` 허용 범위는 앞뒤 5분. 재시도가 없어 정상 알림은 바로 오고 남는 건 시계 차이뿐이다. 길게 두면 가로챈 알림으로 그 사이 다시 가입한 회원을 지울 수 있다
 - 네이버 가이드에 키·암호문·서명 예제 값이 없어, 테스트는 가이드의 Java 암호화·서명 예제를 그대로 옮겨 만든 값으로 복호화·검증을 확인한다
 - PR #84 `/code-review`(Important 2 / Nit 4) 반영: CloudFront `/api/*`가 GET 요청의 `Authorization`을 원본에 넘기지 않아 카카오 웹훅을 GET으로 등록하면 늘 401 → 카카오 웹훅은 POST만 받는다(GET은 405). 같은 회원을 동시에 지우면(탈퇴 더블클릭, 탈퇴와 웹훅이 겹침) `deleteById`가 늦은 쪽에서 0행 삭제로 500 → 행 수를 따지지 않는 `DELETE FROM member`로 바꾸고 재현 테스트를 둠. Nit: 웹훅 컨트롤러에도 빈 어드민 키 검사. 보류: 네이버 `timestamp` 단위(초로 가정)는 첫 실제 알림으로 확인, 웹훅 경로 Nginx 제한은 PLANNING "보안 운영"의 결정대로 두고 사용자가 따로 정한다
+- PR #84 `/security-review`: 신뢰도 8 이상 없음. 확인한 경로: 카카오 웹훅 위조(키 전체 상수 시간 비교 + `app_id`, 빈 키는 기동 실패), 네이버 위조·재전송(서명 확인 뒤에만 복호화해 패딩 오라클 없음, 5분 창), 탈퇴 CSRF·인가(세션 주체의 회원만, CSRF 예외는 웹훅 경로뿐), 탈퇴 회원의 다른 기기 세션(같은 트랜잭션에서 삭제), SQL은 모두 바인딩
 
 ### 2026-12-07 (서랍 카드 정보, `feat/drawer-card-info`)
 - 결정(사용자, 프론트 시안 확인 뒤): 서랍 카드 둘째 줄은 "첫 성분 1일 함량 + 외 N종"(초안 6번), 프로필 카드에 로그인 제공자 표시. 제형·담은 날짜는 쓸모가 적어 뺐다
