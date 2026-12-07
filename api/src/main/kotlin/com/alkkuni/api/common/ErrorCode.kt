@@ -16,6 +16,8 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     FORBIDDEN(HttpStatus.FORBIDDEN, "요청을 처리할 권한이 없습니다."),
     PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "제품을 찾을 수 없습니다."),
     DRAWER_FULL(HttpStatus.CONFLICT, "서랍이 가득 찼습니다. 다른 제품을 빼고 담아 주세요."),
+    // 회원 단위 호출 제한(MemberRateLimit). 응답에 Retry-After(초)가 붙는다
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     ;
 

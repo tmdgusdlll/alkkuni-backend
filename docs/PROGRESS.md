@@ -147,6 +147,7 @@
     - [ ] 프론트: ~~로그인 버튼~~(#34·#35)·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
     - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
   - 회원 단위 호출 제한(Bucket4j, PLANNING.md "보안 운영" 2겹): 서랍 쓰기·알림 설정·이메일 발송 요청부터. 처음엔 로그만 남기는 모드로 한도 확인
+    - [ ] D 백엔드(`feat/member-rate-limit`, 2026-12-07, PR #83): 로그인한 회원 id 기준 메모리 버킷(Bucket4j + Caffeine `expireAfterAccess`), 대상은 서랍 쓰기(`PUT`·`DELETE /api/drawer/items/**`). GET·비로그인은 세지 않는다(Nginx가 IP 단위로 이미 센다). 인증 뒤의 `HandlerInterceptor`라 `SecurityConfig`는 안 고쳤다. 한도 `alkkuni.rate-limit.limits.drawer-write` 기본 1분 30번(서랍 20개를 1분 안에 다 채우고 몇 개 바꿔도 남는 값). `alkkuni.rate-limit.mode=LOG_ONLY`로 시작해 넘쳐도 통과시키고 warn `회원 호출 한도 초과`만 남긴다. 운영 로그에서 정상 사용자가 안 걸리는 걸 본 뒤 `ENFORCE`(429 `TOO_MANY_REQUESTS` + `Retry-After`)로 바꾸고 체크한다. 새 회원 쓰기 API(탈퇴·알림 설정·이메일 발송)는 `MemberRateLimitConfig`에 경로 한 줄 + 한도 설정 하나로 붙인다 PR #83 리뷰(Important 0·Nit 3 모두 고침): 한도 초과 warn을 회원마다 period에 한 번만(LOG_ONLY에서 두드리는 회원 하나가 로그를 쌓지 않게), 잘못된 한도 값(capacity 0·period 0)은 첫 요청 500 대신 기동 때 실패, "조회는 세지 않는다" 테스트가 패턴 밖 경로라 아무것도 확인하지 못해 인터셉터 단위 테스트로 옮김
 - [ ] **4단계: 회수 알림** ‖ 관리자·검수 API
   - Outbox + SES 발송(서랍과 회수 매칭이 모두 있어야 함)
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
