@@ -29,6 +29,8 @@ class DrawerService(
 
     @Transactional(readOnly = true)
     fun list(memberId: Long): DrawerResponse {
+        // 세션은 남았는데 회원이 지워졌으면(탈퇴 직후) /api/me와 같이 비로그인으로 본다. 빈 서랍을 주면 화면 상태가 엇갈린다.
+        if (!memberRepository.existsById(memberId)) throw ApiException(ErrorCode.UNAUTHORIZED)
         val items = drawerItemRepository.findAllByMemberIdOrderByCreatedAtDescIdDesc(memberId)
         val products = productRepository.findAllById(items.map { it.productId }).associateBy { requireNotNull(it.id) }
         val brands = brandRepository.refsOf(products.values.map { it.brandId })

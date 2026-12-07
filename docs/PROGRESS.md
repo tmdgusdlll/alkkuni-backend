@@ -141,7 +141,7 @@
       - [ ] CSP(프론트): Next 인라인 스크립트 때문에 `script-src 'self'`만 걸면 화면이 깨진다. 요청마다 nonce를 만드는 미들웨어로 한다. 처음엔 `Content-Security-Policy-Report-Only`로 깨지는 곳을 본 뒤 차단으로. 서랍이 생기면 XSS로 남의 서랍을 바꿀 수 있어 그 전후로 한다. 보안 점검 표: 노션 "보안 구성: 요청 흐름과 공격별 방어"
     - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
       - [x] 백엔드(`feat/drawer`, 2026-12-07): V27 `drawer_item`, `GET /api/drawer`(`no-store`)·`PUT`·`DELETE /api/drawer/items/{productId}`(로그인·CSRF, 여러 번 보내도 결과 같음), 회원당 20개(넘으면 409 `DRAWER_FULL`), 로그인 시작 `?redirect=/경로` → 로그인 뒤 그 화면(`LoginRedirect`)
-      - 프론트와의 약속: 목록 항목은 `productId`·`name`·`brand`·`form`·`imageUrl`·`recentlyProduced`·`delisted`·`addedAt`, 응답 `limit`(20). 상세 정보는 `/products/{productId}`로 넘어가서 본다. `recentlyProduced=false`면 "최근 생산 실적이 없는 제품이에요", `delisted=true`면 "식약처 목록에서 빠진 제품이에요"를 달고 상세로 넘어가지 않는다(상세 API가 404). 상세 화면의 "담김" 표시는 서랍 목록(최대 20개)에서 찾는다(별도 API 없음). 로그인 버튼은 `/oauth2/authorization/{id}?redirect=` 뒤에 `encodeURIComponent(경로+쿼리)`를 붙인다(`/`로 시작, `//`·역슬래시·공백·비ASCII는 버리고 메인으로)
+      - 프론트와의 약속: 목록 항목은 `productId`·`name`·`brand`·`form`·`imageUrl`·`recentlyProduced`·`delisted`·`addedAt`, 응답 `limit`(20). 상세 정보는 `/products/{productId}`로 넘어가서 본다. `recentlyProduced=false`면 "최근 생산 실적이 없는 제품이에요", `delisted=true`면 "식약처 목록에서 빠진 제품이에요"를 달고 상세로 넘어가지 않는다(상세 API가 404). 상세 화면의 "담김" 표시는 서랍 목록(최대 20개)에서 찾는다(별도 API 없음). 로그인 버튼은 `/oauth2/authorization/{id}?redirect=` 뒤에 `encodeURIComponent(경로+쿼리)`를 붙인다(`/`로 시작, `//`·역슬래시·공백·비ASCII는 버리고 메인으로). 로그인 실패는 지금처럼 `/?loginError=1`이고 돌아갈 화면이 있으면 `&redirect=`(인코딩)가 붙는다. 서랍 프론트 PR에서 `next.config.ts`의 `/login` 넘김이 이 값을 이어받게 하고, 로그인 화면 버튼이 다시 붙인다
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
     - [ ] 프론트: ~~로그인 버튼~~(#34·#35)·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
     - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
@@ -278,7 +278,7 @@
 - 결정(사용자): 서랍 한도는 20개로 시작해 필요하면 늘린다. 목록은 사진·이름·브랜드만 두고 누르면 상세 화면. 판매가 끝난 듯한 제품도 담을 수 있게 하고 안내 문구를 단다. 문구는 "판매 중단"이라고 단정하지 않는다(판매 추정 정밀도 84%라 팔리는 제품에 틀린 말을 할 수 있다). 생산실적이 없으면 "최근 생산 실적이 없는 제품", 식약처 목록에서 빠지면(`DELETED`) "식약처 목록에서 빠진 제품"
 - `DELETED` 제품은 새로 담지 않는다(404, 검색·상세에도 안 나온다). 이미 담긴 것은 목록에 남긴다. 회수 알림은 단종 제품에도 가야 해서다
 - 한도는 회원 행을 잠그고(`SELECT … FOR UPDATE`) 센다. 동시에 담기를 눌러도 20개를 넘지 않고, 세션만 남은 탈퇴 회원은 같은 조회에서 401이 된다
-- 담기를 `POST`가 아니라 `PUT /api/drawer/items/{productId}`로 했다. 같은 요청을 여러 번 보내도 결과가 같다(이미 담긴 제품은 204, 한도가 차 있어도 204)
+- 담기를 `POST`가 아니라 `PUT /api/drawer/items/{productId}`로 했다. 같은 요청을 여러 번 보내도 결과가 같다(이미 담긴 제품은 한도가 차 있어도 204, 새 제품은 한도 초과 시 409)
 - 로그인 뒤 돌아갈 화면: 로그인 시작 때 `?redirect=`를 세션에 두고 성공 때 프론트 주소 뒤에 붙인다. 프론트 주소 뒤라 다른 호스트로는 못 가지만 `//`·역슬래시·공백·제어 문자·비ASCII는 버린다(헤더 분리, 브라우저별 해석 차이)
 - 배치 테스트 6개가 `TRUNCATE product`로 정리하다 새 FK에 막혀 정리 목록에 `drawer_item`을 넣었다. 운영 코드·스크립트에는 `TRUNCATE`가 없다(확인함)
 - sitemap: Search Console "가져올 수 없음". 구글 sitemap 작성 문서 기준(5만 URL·50MB, UTF-8, 절대 URL, robots.txt 등록, canonical 일치)과 Googlebot UA 요청이 모두 맞아 sitemap은 그대로 두고 사용자가 삭제 후 재제출했다. nginx 로그로 Google의 실제 요청 여부를 확인 중

@@ -54,13 +54,13 @@ class SecurityConfig(
                 // 세션 수명(로그인 유지 여부)을 정한 뒤 로그인 시작 때 받은 화면(없으면 메인)으로 보낸다(LoginRedirect)
                 login.successHandler { request, response, _ ->
                     loginSessionPolicy.applyOnLogin(request)
-                    response.sendRedirect(frontUrl.trimEnd('/') + LoginRedirect.pop(request))
+                    response.sendRedirect(LoginRedirect.successUrl(frontUrl, request))
                 }
                 // 실패 이유(예외 메시지)는 화면에 내보내지 않는다. 제공자 응답이나 사용자 ID가 들어 있을 수 있다.
                 // 오류 코드(authorization_request_not_found 등)는 사용자 정보가 없어 로그에 남긴다. 원인을 가려내는 데 필요하다.
-                login.failureHandler { _, response, ex ->
+                login.failureHandler { request, response, ex ->
                     log.warn("소셜 로그인 실패: {} {}", ex.javaClass.simpleName, (ex as? OAuth2AuthenticationException)?.error?.errorCode)
-                    response.sendRedirect("$frontUrl?loginError=1")
+                    response.sendRedirect(LoginRedirect.failureUrl(frontUrl, request))
                 }
             }
             .logout {

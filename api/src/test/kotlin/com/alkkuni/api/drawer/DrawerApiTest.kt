@@ -145,11 +145,11 @@ class DrawerApiTest(
     }
 
     @Test
-    fun `세션은 남았는데 회원이 지워졌으면 담기는 401이다`() {
+    fun `세션은 남았는데 회원이 지워졌으면 목록·담기 모두 401이다`() {
         val id = product("루테인")
-        mvc.put("/api/drawer/items/$id") { with(oauth2Login().oauth2User(principal(999_999))); with(csrf()) }.andExpect {
-            status { isUnauthorized() }
-        }
+        val gone = oauth2Login().oauth2User(principal(999_999))
+        mvc.put("/api/drawer/items/$id") { with(gone); with(csrf()) }.andExpect { status { isUnauthorized() } }
+        mvc.get("/api/drawer") { with(gone) }.andExpect { status { isUnauthorized() } }
     }
 
     private fun login(providerUserId: String) =

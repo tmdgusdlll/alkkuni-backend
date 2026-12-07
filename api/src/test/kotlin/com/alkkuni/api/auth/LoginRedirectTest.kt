@@ -20,23 +20,37 @@ class LoginRedirectTest {
     }
 
     @Test
-    fun `돌아갈 화면은 한 번 꺼내면 지워지고 없으면 메인이다`() {
-        val request = MockHttpServletRequest().apply { addParameter(LoginRedirect.PARAM, "/products/12") }
-        LoginRedirect.remember(request)
+    fun `성공하면 돌아갈 화면으로 보내고 한 번 꺼낸 값은 지워져 다음엔 메인이다`() {
+        val request = started("/products/12?tab=1")
 
-        assertEquals("/products/12", LoginRedirect.pop(request))
-        assertEquals("/", LoginRedirect.pop(request))
-        assertEquals("/", LoginRedirect.pop(MockHttpServletRequest()))
+        assertEquals("https://kuromi.click/products/12?tab=1", LoginRedirect.successUrl(FRONT, request))
+        assertEquals("https://kuromi.click/", LoginRedirect.successUrl(FRONT, request))
+        assertEquals("http://localhost:3000/", LoginRedirect.successUrl("http://localhost:3000", MockHttpServletRequest()))
+    }
+
+    @Test
+    fun `실패하면 메인 loginError에 돌아갈 화면을 인코딩해 붙이고 없으면 기존 주소 그대로다`() {
+        assertEquals(
+            "https://kuromi.click/?loginError=1&redirect=%2Fproducts%2F12%3Ftab%3D1",
+            LoginRedirect.failureUrl(FRONT, started("/products/12?tab=1")),
+        )
+        assertEquals("https://kuromi.click/?loginError=1", LoginRedirect.failureUrl(FRONT, MockHttpServletRequest()))
     }
 
     @Test
     fun `안전하지 않은 값으로 다시 시작하면 앞서 적은 화면도 지운다`() {
-        val request = MockHttpServletRequest().apply { addParameter(LoginRedirect.PARAM, "/products/12") }
-        LoginRedirect.remember(request)
+        val request = started("/products/12")
         request.removeAllParameters()
         request.addParameter(LoginRedirect.PARAM, "//evil.com")
         LoginRedirect.remember(request)
 
-        assertEquals("/", LoginRedirect.pop(request))
+        assertEquals("https://kuromi.click/", LoginRedirect.successUrl(FRONT, request))
+    }
+
+    private fun started(path: String) =
+        MockHttpServletRequest().apply { addParameter(LoginRedirect.PARAM, path) }.also(LoginRedirect::remember)
+
+    companion object {
+        private const val FRONT = "https://kuromi.click/"
     }
 }
