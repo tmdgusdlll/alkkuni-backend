@@ -138,12 +138,15 @@
       - 프론트와의 약속: 로그인 여부·CSRF 토큰은 **브라우저에서** `GET /api/me`로 받는다(Next 서버에서 부르면 쿠키가 브라우저에 안 온다). 쓰기 요청은 `X-XSRF-TOKEN` 헤더에 `XSRF-TOKEN` 쿠키 값. 로그인 실패는 `?loginError=1`. 세션 무활동 시간은 쿠키를 실은 api 요청으로만 늘어난다(화면은 Next 서버가 쿠키 없이 그린다)
       - 남긴 것(PR #80 리뷰): 제공자 액세스 토큰은 Spring 기본(api 메모리, 회원당 하나라 늘지 않음)에 둔다. 네이버 탈퇴 때 토큰 삭제 요청에 필요해 저장 위치는 C에서 정한다. Spring Security 버전을 올리면 세션 직렬화가 달라져 기존 세션을 못 읽을 수 있다(그때 한 번 로그아웃, 받아들임)
       - [x] (직접) CloudFront 보안 응답 헤더(2026-12-06): 동작 3개(`/_next/static/*`·`/api/*`·기본)에 관리형 `SecurityHeadersPolicy`. 전에는 보안 헤더가 하나도 없었다. 운영 확인: 화면·API·정적 파일 모두 `Strict-Transport-Security: max-age=31536000`(includeSubDomains 없음)·`X-Frame-Options: SAMEORIGIN`·`X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`. nosniff 뒤 JS·CSS·아이콘 형식 정상. HSTS는 정책을 떼도 1년간 브라우저에 남는다
-      - [ ] CSP(프론트): Next 인라인 스크립트 때문에 `script-src 'self'`만 걸면 화면이 깨진다. 요청마다 nonce를 만드는 미들웨어로 한다. 처음엔 `Content-Security-Policy-Report-Only`로 깨지는 곳을 본 뒤 차단으로. 서랍이 생기면 XSS로 남의 서랍을 바꿀 수 있어 그 전후로 한다. 보안 점검 표: 노션 "보안 구성: 요청 흐름과 공격별 방어"
-    - [ ] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
+      - [ ] CSP(프론트): nonce 없는 CSP로 한다(2026-12-07 사용자 결정, 프론트 PR #38). nonce는 모든 화면을 요청마다 새로 그려야 해 PPR과 앞으로의 페이지 CloudFront 캐시를 잃는다(Next 16 문서). `script-src 'self' 'unsafe-inline'`으로 외부 스크립트·`object`·`<base>`·다른 사이트로 폼 보내기·다른 사이트 안에 띄우기를 막고, 화면에 스크립트를 직접 넣는 XSS는 React 자동 이스케이프에 맡긴다(`dangerouslySetInnerHTML`은 메인 고정 JSON-LD뿐). 사용자 HTML을 그대로 보여주는 기능이 생기면 nonce를 다시 본다. 처음엔 Report-Only, 차단 전환 기준은 프론트 PROGRESS "CSP 차단 전환". 보안 점검 표: 노션 "보안 구성: 요청 흐름과 공격별 방어"
+    - [x] B 서랍: `drawer_item`, 담기·빼기·목록(`no-store`). 비로그인으로 담기를 누르면 로그인 뒤 그 화면으로 돌아오기(돌아갈 경로는 우리 사이트 안의 경로만 허용, open redirect 방지)
       - [x] 백엔드(`feat/drawer`, 2026-12-07): V27 `drawer_item`, `GET /api/drawer`(`no-store`)·`PUT`·`DELETE /api/drawer/items/{productId}`(로그인·CSRF, 여러 번 보내도 결과 같음), 회원당 20개(넘으면 409 `DRAWER_FULL`), 로그인 시작 `?redirect=/경로` → 로그인 뒤 그 화면(`LoginRedirect`)
       - 프론트와의 약속: 목록 항목은 `productId`·`name`·`brand`·`form`·`imageUrl`·`recentlyProduced`·`delisted`·`addedAt`, 응답 `limit`(20). 상세 정보는 `/products/{productId}`로 넘어가서 본다. `recentlyProduced=false`면 "최근 생산 실적이 없는 제품이에요", `delisted=true`면 "식약처 목록에서 빠진 제품이에요"를 달고 상세로 넘어가지 않는다(상세 API가 404). 상세 화면의 "담김" 표시는 서랍 목록(최대 20개)에서 찾는다(별도 API 없음). 로그인 버튼은 `/oauth2/authorization/{id}?redirect=` 뒤에 `encodeURIComponent(경로+쿼리)`를 붙인다(`/`로 시작, `//`·역슬래시·공백·비ASCII는 버리고 메인으로). 로그인 실패는 지금처럼 `/?loginError=1`이고 돌아갈 화면이 있으면 `&redirect=`(인코딩)가 붙는다. 서랍 프론트 PR에서 `next.config.ts`의 `/login` 넘김이 이 값을 이어받게 하고, 로그인 화면 버튼이 다시 붙인다
       - [x] 카드 정보(`feat/drawer-card-info`, 2026-12-07): 목록 항목에 `mainIngredient`(성분표 첫 행의 이름·1일 함량·단위·표시 단위)와 `ingredientCount`(서로 다른 성분 수, 화면은 "외 N종"), `GET /api/me`에 `provider`(KAKAO·NAVER·GOOGLE). 검수 대기 제품·상한 2배 초과 함량은 `dailyAmount`가 null이라 카드는 이름만 보여준다. `basisCheck`도 실어 하루치인지 확인 못 한 함량에 "표시 기준량"을 붙인다(PR #82 리뷰)
     - [ ] C 카카오 연결 해제 웹훅·탈퇴(회원·세션 삭제, 멱등). 네이버 연결 끊기 알림이 있는지는 개발자센터에서 먼저 확인
+      - 백엔드(`feat/unlink-withdraw`, PR #84 리뷰·보안 리뷰 끝, 배포 전): `DELETE /api/me`(탈퇴), 카카오 `POST /api/auth/unlink/kakao`(콘솔도 POST로 등록), 네이버 `POST /api/auth/unlink/naver`(가이드 4.4에 알림이 있음). 회원 삭제는 `MemberWithdrawService` 한 곳(회원 행 삭제 → 소셜 계정·서랍 CASCADE, 세션은 `PRINCIPAL_NAME`으로 같은 트랜잭션). 구글 RISC는 보류(PLANNING.md "인증")
+      - [ ] (직접, 배포 전) Parameter Store `/alkkuni/prod/`에 `KAKAO_ADMIN_KEY`·`KAKAO_APP_ID` 추가(없으면 compose `:?`에서 배포 실패), 로컬 `.env`에도
+      - [ ] (배포 뒤) 카카오 콘솔 연결 해제 웹훅·네이버 개발자센터 연결끊기 Callback URL에 `https://kuromi.click/api/auth/unlink/{kakao|naver}` 등록, 실제 연결 끊기로 회원 삭제 확인
     - [ ] 프론트: ~~로그인 버튼~~(#34·#35)·서랍. 인앱 브라우저 구글 로그인 대응(PLANNING.md "인증")
     - [ ] 네이버 검수 신청(로그인이 운영에서 동작한 뒤, 4 "배포 준비")
   - 회원 단위 호출 제한(Bucket4j, PLANNING.md "보안 운영" 2겹): 서랍 쓰기·알림 설정·이메일 발송 요청부터. 처음엔 로그만 남기는 모드로 한도 확인
@@ -275,6 +278,17 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-07 (3단계 C 연결 해제 웹훅·탈퇴, `feat/unlink-withdraw`)
+- 회원 삭제를 `MemberWithdrawService` 하나로 모았다. 탈퇴·카카오 웹훅·네이버 알림이 같은 삭제를 쓰고, 없는 회원은 아무 일도 안 해 여러 번 와도 결과가 같다(REVIEW.md "연결 해제 멱등")
+- 세션은 Spring Session의 `FindByIndexNameSessionRepository`로 하나씩 지우지 않고 `DELETE FROM spring_session WHERE principal_name = ?`로 회원 삭제와 같은 트랜잭션에서 지운다. 저장소 메서드는 자기 트랜잭션을 써서 회원만 지워지고 세션이 남는 틈이 생긴다
+- 탈퇴 때 카카오 연결 끊기는 우리 쪽 커밋 뒤에 부른다. 카카오가 느리거나 실패해도 개인정보 삭제가 되돌려지지 않고 DB 커넥션을 쥐고 기다리지 않는다(타임아웃 연결 2초·읽기 3초). 실패하면 카카오 "연결된 서비스"에만 남는다
+- 네이버·구글은 탈퇴 때 제공자 토큰 폐기를 하지 않는다. 토큰을 저장하지 않기로 해서다(A의 "토큰 저장 위치는 C에서 정한다"의 답). 저장하면 암호화·갱신이 따라오고, 끊지 않아도 우리 쪽 정보는 이미 지워져 있다
+- 카카오 웹훅은 처리 결과와 상관없이 200(카카오 요구), 검증 실패만 401. 네이버는 가이드 응답 표대로 성공 204·검증 실패 403. 네이버는 실패한 알림을 다시 보내지 않아 검증 실패를 warn 로그로 남긴다(값은 남기지 않는다)
+- 네이버 `timestamp` 허용 범위는 앞뒤 5분. 재시도가 없어 정상 알림은 바로 오고 남는 건 시계 차이뿐이다. 길게 두면 가로챈 알림으로 그 사이 다시 가입한 회원을 지울 수 있다
+- 네이버 가이드에 키·암호문·서명 예제 값이 없어, 테스트는 가이드의 Java 암호화·서명 예제를 그대로 옮겨 만든 값으로 복호화·검증을 확인한다
+- PR #84 `/code-review`(Important 2 / Nit 4) 반영: CloudFront `/api/*`가 GET 요청의 `Authorization`을 원본에 넘기지 않아 카카오 웹훅을 GET으로 등록하면 늘 401 → 카카오 웹훅은 POST만 받는다(GET은 405). 같은 회원을 동시에 지우면(탈퇴 더블클릭, 탈퇴와 웹훅이 겹침) `deleteById`가 늦은 쪽에서 0행 삭제로 500 → 행 수를 따지지 않는 `DELETE FROM member`로 바꾸고 재현 테스트를 둠. Nit: 웹훅 컨트롤러에도 빈 어드민 키 검사. 보류: 네이버 `timestamp` 단위(초로 가정)는 첫 실제 알림으로 확인, 웹훅 경로 Nginx 제한은 PLANNING "보안 운영"의 결정대로 두고 사용자가 따로 정한다
+- PR #84 `/security-review`: 신뢰도 8 이상 없음. 확인한 경로: 카카오 웹훅 위조(키 전체 상수 시간 비교 + `app_id`, 빈 키는 기동 실패), 네이버 위조·재전송(서명 확인 뒤에만 복호화해 패딩 오라클 없음, 5분 창), 탈퇴 CSRF·인가(세션 주체의 회원만, CSRF 예외는 웹훅 경로뿐), 탈퇴 회원의 다른 기기 세션(같은 트랜잭션에서 삭제), SQL은 모두 바인딩
 
 ### 2026-12-07 (서랍 카드 정보, `feat/drawer-card-info`)
 - 결정(사용자, 프론트 시안 확인 뒤): 서랍 카드 둘째 줄은 "첫 성분 1일 함량 + 외 N종"(초안 6번), 프로필 카드에 로그인 제공자 표시. 제형·담은 날짜는 쓸모가 적어 뺐다

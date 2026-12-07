@@ -8,13 +8,16 @@ import com.alkkuni.core.member.enums.AuthProvider
 import com.alkkuni.core.member.enums.MemberRole
 import com.alkkuni.core.member.repository.MemberRepository
 import com.alkkuni.core.member.repository.SocialAccountRepository
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.http.CacheControl
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.security.web.csrf.CsrfToken
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController
 class MeController(
     private val memberRepository: MemberRepository,
     private val socialAccountRepository: SocialAccountRepository,
+    private val withdrawService: MemberWithdrawService,
 ) {
 
     // 회원마다 다른 응답이라 캐시하지 않는다(PLANNING.md "캐시").
@@ -36,6 +40,18 @@ class MeController(
             ?.let { memberRepository.findByIdOrNull(it) }
             ?: throw ApiException(ErrorCode.UNAUTHORIZED)
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(member.toMeResponse(socialAccountRepository.findFirstByMemberIdOrderById(member.id!!)?.provider)))
+    }
+
+    // 탈퇴(로그인·CSRF 필요). 회원·소셜 계정·서랍·이 회원의 모든 세션을 지우고 카카오 회원이면 카카오 연결도 끊는다(MemberWithdrawService).
+    // 이미 지워진 회원(세션만 남음)이어도 204다(여러 번 보내도 결과가 같다).
+    @DeleteMapping("/api/me")
+    fun withdraw(@AuthenticationPrincipal user: OAuth2User, request: HttpServletRequest): ResponseEntity<Void> {
+        val memberId = user.memberId() ?: throw ApiException(ErrorCode.UNAUTHORIZED)
+        withdrawService.withdraw(memberId)
+        // 세션 행은 위에서 지웠다. invalidate는 요청 끝에 Spring Session이 이 세션을 다시 저장하지 않게 하고 세션 쿠키를 비운다
+        request.getSession(false)?.invalidate()
+        SecurityContextHolder.clearContext()
+        return ResponseEntity.noContent().build()
     }
 }
 
