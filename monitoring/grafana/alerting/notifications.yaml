@@ -1,0 +1,60 @@
+# Grafana 알림을 Slack으로 보낸다(계측 ③, PLANNING.md "모니터링·알림").
+# 규칙(rules.yaml)의 channel 라벨로 두 채널에 나눈다: incident → #alkkuni-장애(휴대폰 알림), batch → #alkkuni-배치.
+# 웹훅 URL은 비밀이라 레포에 두지 않는다. 모니터링 EC2 /opt/monitoring/.env → compose 환경변수 → 여기 $변수로 넘긴다.
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: alkkuni
+    template: |
+      {{ define "alkkuni.title" }}{{ if eq .Status "firing" }}🔴 [발생]{{ else }}✅ [복구]{{ end }} {{ (index .Alerts 0).Labels.alertname }}{{ if gt (len .Alerts) 1 }} 외 {{ len (slice .Alerts 1) }}건{{ end }}{{ end }}
+
+      {{/* 발생: 문제·확인·조치(규칙 annotations summary·check·action). 복구: 이미 끝난 일이라 시각과 걸린 시간만 */}}
+      {{ define "alkkuni.text" }}{{ range .Alerts -}}
+      {{ if eq .Status "firing" -}}
+      *{{ .Labels.alertname }}*
+      *문제*  {{ .Annotations.summary }}
+      *확인*  {{ .Annotations.check }}
+      *조치*  {{ .Annotations.action }}
+      시작: {{ .StartsAt | tz "Asia/Seoul" | date "01-02 15:04" }}
+      <{{ .GeneratorURL }}|규칙 보기> · <{{ .SilenceURL }}|알림 끄기>
+      {{- else -}}
+      *{{ .Labels.alertname }}* (복구)
+      {{ .StartsAt | tz "Asia/Seoul" | date "01-02 15:04" }} ~ {{ .EndsAt | tz "Asia/Seoul" | date "15:04" }} ({{ printf "%.0f" (.EndsAt.Sub .StartsAt).Minutes }}분)
+      {{- end }}
+
+      {{ end }}{{ end }}
+
+contactPoints:
+  - orgId: 1
+    name: slack-incident
+    receivers:
+      - uid: slack-incident
+        type: slack
+        settings:
+          url: $SLACK_WEBHOOK_INCIDENT
+          title: '{{ template "alkkuni.title" . }}'
+          text: '{{ template "alkkuni.text" . }}'
+  - orgId: 1
+    name: slack-batch
+    receivers:
+      - uid: slack-batch
+        type: slack
+        settings:
+          url: $SLACK_WEBHOOK_BATCH
+          title: '{{ template "alkkuni.title" . }}'
+          text: '{{ template "alkkuni.text" . }}'
+
+policies:
+  - orgId: 1
+    receiver: slack-incident
+    # 같은 채널에서 30초 안에 울린 규칙은 한 메시지로 묶는다(api가 죽으면 api 다운·바깥 접속 실패가 같이 온다).
+    group_by: [channel]
+    group_wait: 30s
+    group_interval: 5m
+    # 원인이 남아 있어도 4시간 동안은 다시 보내지 않는다.
+    repeat_interval: 4h
+    routes:
+      - receiver: slack-batch
+        object_matchers:
+          - [channel, =, batch]
