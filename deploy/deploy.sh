@@ -10,10 +10,10 @@ SHA=${1:?커밋 sha가 필요하다}
 REPO_RAW=https://raw.githubusercontent.com/tmdgusdlll/alkkuni-backend/$SHA
 REGION=ap-northeast-2
 # 배포 하나를 이루는 파일. 이미지 태그는 .env에 있어서 이 묶음을 되돌리면 이미지도 되돌아간다.
-FILES=(compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh .env)
+FILES=(compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh deploy/alloy/config.alloy .env)
 # 묶음에 나중에 들어온 파일. 그 전 커밋 sha로 수동 롤백하면 깃에 없고, 처음 들어올 때는 서버에 없어서 없으면 건너뛴다.
 # 나머지 파일은 없으면 예전처럼 실패해 드러나게 둔다(.prev가 일부만 채워진 채 롤백하지 않게).
-OPTIONAL=(deploy/backup.sh)
+OPTIONAL=(deploy/backup.sh deploy/alloy/config.alloy)
 optional() { [[ " ${OPTIONAL[*]} " == *" $1 "* ]]; }
 # src가 있으면 복사, 없으면 optional 파일만 건너뛴다(그 외는 cp가 실패해 멈춘다).
 copy() { if [ -e "$1" ] || ! optional "$3"; then cp -p "$1" "$2"; fi; }
@@ -22,8 +22,8 @@ umask 077
 compose() { docker compose -f compose.prod.yaml "$@"; }
 
 # 1. 새 파일을 .next/에 받는다. 서버 파일을 손으로 고치지 않고 깃에 있는 것만 쓴다.
-rm -rf .next && mkdir -p .next/deploy/nginx
-for f in compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh; do
+rm -rf .next && mkdir -p .next/deploy/nginx .next/deploy/alloy
+for f in compose.prod.yaml deploy/nginx/default.conf deploy/run-job.sh deploy/backup.sh deploy/alloy/config.alloy; do
   curl -fsSL "$REPO_RAW/$f" -o ".next/$f" || { optional "$f" && rm -f ".next/$f"; }
 done
 # .env는 Parameter Store(/alkkuni/prod/*)로 만든다. 작은따옴표로 감싸야 compose가 값 안의 $·#를 해석하지 않는다.
@@ -40,6 +40,8 @@ aws ssm get-parameters-by-path --region "$REGION" --path /alkkuni/prod --with-de
       print $1 "=" q $2 q
     }' > .next/.env
 printf "API_TAG='%s'\nBATCH_TAG='%s'\n" "$SHA" "$SHA" >> .next/.env
+# Alloy가 지표·로그를 보낼 곳. compose에서 :?로 막으면 backup.sh·run-job.sh까지 멈춰서 여기서만 확인한다.
+grep -q "^MONITORING_HOST='[^']" .next/.env || { echo "Parameter Store에 /alkkuni/prod/MONITORING_HOST가 없다" >&2; exit 1; }
 
 # 2. ECR 로그인(인스턴스 역할) 후 새 이미지 받기. 여기서 실패하면 서버는 아무것도 바뀌지 않는다.
 REGISTRY=$(grep '^IMAGE_REGISTRY=' .next/.env | cut -d= -f2 | tr -d "'")
@@ -49,10 +51,10 @@ docker compose -f .next/compose.prod.yaml --env-file .next/.env --profile job pu
 # 3. 지금 파일을 .prev/에 두고 새 파일로 바꾼다. 첫 배포면 .prev가 없다.
 rm -rf .prev
 if [ -f .env ]; then
-  mkdir -p .prev/deploy/nginx
+  mkdir -p .prev/deploy/nginx .prev/deploy/alloy
   for f in "${FILES[@]}"; do copy "$f" ".prev/$f" "$f"; done
 fi
-mkdir -p deploy/nginx
+mkdir -p deploy/nginx deploy/alloy
 # 옛 커밋이라 .next에 없는 optional 파일은 지금 것을 그대로 둔다.
 for f in "${FILES[@]}"; do copy ".next/$f" "$f" "$f"; done
 
@@ -79,10 +81,10 @@ rollback() {
 }
 trap rollback ERR
 
-# 4. db·nginx는 healthy까지 기다린다(api를 --no-deps로 띄워서 depends_on이 적용되지 않는다).
+# 4. db·nginx·alloy는 healthy까지 기다린다(api를 --no-deps로 띄워서 depends_on이 적용되지 않는다). config.alloy가 틀리면 alloy가 healthy가 못 돼 여기서 롤백한다.
 # db의 POSTGRES_* 는 빈 볼륨을 처음 만들 때만 쓰인다. DB_PASSWORD를 바꿀 땐 DB에서 ALTER USER를 먼저 한다(aws-setup 5단계).
 # ponytail: api 교체 중에는 Nginx가 502를 낸다(PROGRESS.md 미해결 질문 "무중단 배포"). 롤백할 때도 한 번 더 끊긴다.
-compose up -d --wait --wait-timeout 120 db nginx
+compose up -d --wait --wait-timeout 120 db nginx alloy
 start=$(date +%s)
 compose up -d --no-deps --wait --wait-timeout 180 api
 echo "api healthy: $(( $(date +%s) - start ))초"

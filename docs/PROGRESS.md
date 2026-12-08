@@ -100,8 +100,11 @@
   - [ ] 인기 순위(MVP 이후, 순서 미정): 날짜별 조회 카운트·`GET /api/home/popular`(조회 시 7일 집계 + CloudFront 60초 캐시, 배치 없음)·k6로 카운트 성능 측정 → 결과로 DB 유지·Redis 도입 결정. PLANNING.md "메인 인기 성분" 2·3
   - [x] ‖ batch 실행 기록(`job_run`, V17): 작업마다 시작·끝·성공 여부·처리 건수·오류를 한 줄씩 남긴다. 계측·알림(아래)의 데이터 출처
   - [ ] ‖ 계측(기본 배포 메모리 실측 뒤): Micrometer Prometheus, 모니터링 EC2(Grafana·Prometheus·Loki, Tailscale 접속), 서비스·서버 대시보드. PLANNING.md "모니터링·알림"
-    - [ ] ① 앱 계측(`feat/metrics`, 2026-12-07): api `/actuator/prometheus`(Nginx로 안 냄, 같은 Docker 네트워크의 Alloy만 읽음), `http.server.requests` 히스토그램(5ms~10s, p95용), 작업별 마지막 성공 시각 `alkkuni_job_last_success_seconds{job}`(api가 `job_run`을 1분마다 읽음), 회원 호출 한도 초과 횟수 `alkkuni_rate_limit_exceeded_total{limit,mode}`(LOG_ONLY에서 "막았을" 횟수, ENFORCE 전환 근거), `backup.sh`가 끝날 때 `job_run`에 `backup` 한 줄
+    - [x] ① 앱 계측(`feat/metrics`, 2026-12-07, PR #85, 2026-12-08 운영 확인: 안 `/actuator/prometheus` 응답·바깥 404, 05:30 백업 뒤 `job_run` backup SUCCEEDED): api `/actuator/prometheus`(Nginx로 안 냄, 같은 Docker 네트워크의 Alloy만 읽음), `http.server.requests` 히스토그램(5ms~10s, p95용), 작업별 마지막 성공 시각 `alkkuni_job_last_success_seconds{job}`(api가 `job_run`을 1분마다 읽음), 회원 호출 한도 초과 횟수 `alkkuni_rate_limit_exceeded_total{limit,mode}`(LOG_ONLY에서 "막았을" 횟수, ENFORCE 전환 근거), `backup.sh`가 끝날 때 `job_run`에 `backup` 한 줄
     - [ ] ② 모니터링 서버: 모니터링 EC2 compose(Grafana·Prometheus·Loki), 앱 compose에 Alloy + `config.alloy`, Postgres exporter, 모니터링 EC2 Alloy blackbox(바깥 접속 확인), Nginx 접근 로그에 응답 시간·upstream, ADR-004 예산 수정, PLANNING.md "인바운드 0" 문구 수정(5432는 SQL 대시보드 때만, 노션 "모니터링·알림" 2026-12-07 보완)
+      - 코드(`feat/monitoring-server`, 2026-12-08): `monitoring/`, `compose.prod.yaml` alloy, `deploy/alloy/config.alloy`, Nginx `log_format timed`, `deploy.sh` 묶음에 config.alloy·`MONITORING_HOST` 확인. 로컬에서 두 compose를 띄워 수집까지 확인
+      - [ ] (직접, 머지 전) 모니터링 EC2(t4g.small, 같은 VPC)·보안 그룹(9090·3100을 앱 SG에서만)·Tailscale·Parameter Store `/alkkuni/prod/MONITORING_HOST`(사설 IP). 파라미터가 없으면 `deploy.sh`가 멈춘다
+      - [ ] (머지·배포 뒤) Grafana에서 `up{service="api"}`·`pg_up`·`probe_success`·`{service="nginx"}` 확인, 앱 EC2 `docker stats`로 alloy 메모리(로컬 약 100MiB, 한도 192m)와 batch 중 남은 메모리 재측정
     - [ ] ③ 대시보드 1·2와 ★ 알림 규칙(레포 파일), CloudWatch 상태 검사. 2026-12-08 추가(PLANNING "모니터링·알림"): 바깥 접속★, 프론트 페이지별 5xx·응답 시간, 재시작★, ERROR 로그 수★, 401·403·429 비율, Postgres 연결·락·데드락, 새 작업 `absent()`★
 - [ ] **3단계: 인증 + 서랍** ‖ 회수 매칭(batch)
   - 먼저: 백업(`pg_dump` → S3, 매일 cron, 30일 보관)·복구 훈련(빈 Postgres에 복원, 행 수 대조, 걸린 시간 기록). 5단계에서 당김(2026-11-18), PLANNING.md "백업"
@@ -281,6 +284,13 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-08 (계측 ② 모니터링 서버, `feat/monitoring-server`)
+- 모니터링 EC2는 `monitoring/compose.yaml` 하나(Prometheus remote write 수신·Loki·Grafana·바깥 접속 Alloy). 배포 파이프라인을 두지 않고 손으로 받아 띄운다. 바꾸는 일이 드물고, 두 번째 SSM 배포 경로·IAM을 만드는 비용이 더 크다.
+- 앱 EC2 Alloy는 배포 묶음(`deploy.sh` FILES)에 넣었다. config가 틀리면 배포가 롤백되게 하려고 헬스체크(`/-/ready`)를 붙였다. 헬스체크 없이는 재시작을 반복하는 alloy도 `--wait`를 통과했다(로컬 확인). 이미지에 curl·wget이 없어 bash `/dev/tcp`로 부른다. 모니터링 서버로 못 보내는 것은 헬스에 넣지 않아 모니터링 장애가 앱 배포를 막지 않는다.
+- `MONITORING_HOST`는 compose에서 `:?`로 막지 않고 `deploy.sh`에서만 확인한다. compose에서 막으면 같은 파일을 쓰는 `backup.sh`·`run-job.sh`까지 멈춘다.
+- cAdvisor는 containerd 소켓·호스트 `/sys`·`cgroup: host`가 있어야 컨테이너별 지표가 나온다(없으면 `id="/"` 한 줄만). Postgres exporter는 앱 DB 계정을 그대로 쓴다(같은 서버·같은 `.env`라 새 계정을 만들어도 막히는 경로가 없다).
+- 로컬 확인: 앱 Alloy → 로컬 모니터링 스택으로 api(up=0, 로컬 api는 컨테이너가 아니라서)·호스트·컨테이너 13개·`pg_up=1`·blackbox 2개 `probe_success=1`, Loki에 컨테이너 로그. Spring 형식 가짜 로그로 `level` 라벨과 스택트레이스 합치기 확인. 처음 뜰 때 7일 넘은 옛 컨테이너 로그는 Loki가 거부한다(무해). Docker Desktop은 `/`를 `rslave`로 못 붙여 로컬에서만 뺐다.
 
 ### 2026-12-07 (계측 ① 앱 계측, `feat/metrics`)
 - 결정 근거는 노션 "모니터링·알림 구성" 끝 "2026-12-07 보완". 수집기는 Alloy 하나(push), Grafana가 DB에 붙는 경로(5432)는 SQL 대시보드 때까지 열지 않는다.
