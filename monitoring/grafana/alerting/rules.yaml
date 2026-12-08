@@ -1,0 +1,263 @@
+# ★ 알림 규칙(PLANNING.md "모니터링·알림"). channel 라벨로 Slack 채널을 고른다(notifications.yaml).
+# annotations: summary(문제)·check(확인)·action(조치)를 Slack 메시지에 그대로 싣는다(notifications.yaml 템플릿).
+# summary는 "무엇이·얼마나·기준"을 값으로 적는다. 값이 더 필요하면 B·D 같은 질의를 더 두고 $values.B로 읽는다
+# (C는 기준이다. 더 둔 질의의 라벨은 A와 같거나 A가 라벨이 없을 때 B도 라벨이 없어야 값이 붙는다).
+# 지표가 없거나 질의가 실패하면 $values.A가 비어 humanize*가 깨진다(로컬 확인). 값을 쓰는 summary는 {{ if $values.A }}로 감싼다.
+# check·action에 {{ }}가 든 명령어(docker inspect -f)를 쓰면 템플릿으로 읽혀 깨진다.
+# noDataState:
+#   OK       — 정상일 때 시계열이 없는 질의(오류 로그 0건, 트래픽 없음 등)
+#   Alerting — 데이터가 끊긴 것 자체가 장애인 질의. 단, 직전 알림이 있으면 마지막 정상 평가 때 문장을 그대로 들고 울린다(로컬 확인).
+#              시계열이 늘 하나인 질의(api 다운의 or vector(-1))에만 쓴다
+#   NoData   — 끊기면 DatasourceNoData라는 알림을 따로 만든다(이름은 rulename 라벨, 템플릿 alkkuni.name). 문장은 "지표가 안 들어온다" 쪽으로 쓴다
+# 화면에서 고친 내용은 다시 뜰 때 이 파일로 덮인다. 규칙은 여기서만 고친다.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: incident
+    folder: alkkuni
+    interval: 1m
+    rules:
+      # 대상마다 따로 울린다(job 라벨: integrations/blackbox/main·api, monitoring/config.alloy). 응답 코드 0은 응답을 못 받은 것이다.
+      # 지표가 끊기면 NoData로 따로 울린다(DatasourceNoData, 장애 채널). Alerting으로 두면 직전 알림이 마지막 정상 평가 때의
+      # 문장("…가 3분째 실패한다")을 그대로 들고 울려 사이트 장애로 읽힌다(로컬 확인, PR #87 리뷰).
+      - uid: outside-down
+        title: 바깥 접속 실패
+        condition: C
+        for: 3m
+        noDataState: NoData
+        execErrState: Error
+        labels: {channel: incident}
+        annotations:
+          summary: '{{ if not $values.A }}바깥 접속 확인 지표(probe_success)가 안 들어온다. 사이트 문제가 아니라 모니터링 EC2의 alloy(blackbox)가 멈췄을 수 있다.{{ else }}{{ if eq $labels.job "integrations/blackbox/api" }}api 헬스(kuromi.click/actuator/health){{ else }}메인 페이지(kuromi.click){{ end }}가 사용자 경로(인터넷 → CloudFront → Nginx)로 3분째 실패한다. {{ if $values.B }}{{ if eq $values.B.Value 0.0 }}응답을 못 받았다(10초 시간 초과·연결 거부·DNS·인증서 오류).{{ else }}응답 코드 {{ $values.B.Value }}.{{ end }}{{ end }}{{ end }}'
+          check: '같이 울린 api 다운이 있는지. 없으면 맥에서 curl -I https://kuromi.click, CloudFront 콘솔 오류율, Grafana probe_http_status_code. 문제가 "지표가 안 들어온다"면 모니터링 EC2에서 cd /opt/monitoring && docker compose ps alloy'
+          action: 'api 다운도 울렸으면 그쪽부터. 서버 안은 정상이면 응답 코드 5xx는 Nginx·web 컨테이너, 응답 없음은 CloudFront 배포 상태·ACM 인증서 만료·Route 53 레코드'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: 'probe_success'}
+          - refId: B
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model: {refId: B, instant: true, expr: 'probe_http_status_code'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}
+
+      # 값으로 원인을 가른다: 0 = Alloy는 지표를 보내는데 api만 응답하지 않음, -1 = 앱 EC2 지표가 통째로 끊김.
+      # Alloy·EC2가 죽으면 remote write라 stale 표시가 오지 않아 마지막 up=1이 5분(lookback) 남는다. 60초 안 샘플만 인정한다(PR #87 리뷰).
+      - uid: api-down
+        title: api 다운
+        condition: C
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        labels: {channel: incident}
+        annotations:
+          summary: '{{ if $values.A }}{{ if eq $values.A.Value 0.0 }}api(8080)가 2분째 응답하지 않는다. 앱 EC2 Alloy는 살아 있어 api 컨테이너가 죽었거나 멈춘 것이다.{{ else }}앱 EC2에서 지표가 2분째 하나도 안 들어온다. Alloy 중단, 모니터링 EC2 9090 연결, 앱 EC2 자체 다운 중 하나다(바깥 접속 실패도 같이 울렸으면 EC2 다운 쪽).{{ end }}{{ else }}api 상태 질의가 실패했다(Prometheus).{{ end }}'
+          check: '앱 EC2(SSM)에서 cd /opt/alkkuni && docker compose -f compose.prod.yaml ps, docker inspect $(docker ps -aqf name=api) | grep OOMKilled, cd /opt/alkkuni-alloy && docker compose ps. SSM이 안 붙으면 EC2 콘솔 상태 검사'
+          action: 'api가 내려가 있으면 cd /opt/alkkuni && docker compose -f compose.prod.yaml up -d api 뒤 OOMKilled면 같은 시각 batch 실행·힙 그래프 확인. alloy만 죽었으면 /opt/alkkuni-alloy에서 docker compose up -d. EC2 다운이면 콘솔에서 재부팅'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: 'max(up{service="api"} and (time() - timestamp(up{service="api"}) < 60)) or on() vector(-1)'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}
+
+      # 요청이 분당 1건 미만이면 한두 건 실패로 비율이 튀므로 보지 않는다.
+      # 어느 엔드포인트인지는 싣지 못한다(A가 라벨 없는 합계라 uri별 질의 값이 붙지 않는다). check의 대시보드로 본다.
+      - uid: api-5xx
+        title: 5xx 비율
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: incident}
+        annotations:
+          summary: '{{ if $values.A }}최근 5분 api 요청 {{ if $values.D }}{{ $values.D.Value }}건{{ end }} 중 {{ if $values.B }}{{ $values.B.Value }}건{{ end }}({{ humanizePercentage $values.A.Value }})이 5xx다(기준 5%).{{ else }}5xx 비율 질의가 실패했다(Prometheus).{{ end }}'
+          check: 'Grafana Explore Loki {service="api", level="ERROR"}로 예외 종류, 대시보드 1의 엔드포인트별 5xx'
+          action: 'DB 연결 오류(Hikari)면 db 컨테이너·연결 수, 특정 엔드포인트만이면 직전 배포 변경. 배포 직후 시작됐으면 이전 이미지로 되돌리기(deploy.sh 롤백)'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: |
+                (sum(rate(http_server_requests_seconds_count{service="api", status=~"5.."}[5m])) or vector(0))
+                  / sum(rate(http_server_requests_seconds_count{service="api"}[5m]))
+                and sum(rate(http_server_requests_seconds_count{service="api"}[5m])) * 60 >= 1
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {refId: B, instant: true, expr: 'round(sum(increase(http_server_requests_seconds_count{service="api", status=~"5.."}[5m]))) or vector(0)'}
+          - refId: D
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {refId: D, instant: true, expr: 'round(sum(increase(http_server_requests_seconds_count{service="api"}[5m])))'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0.05]}}]}
+
+      # 메모리 부족으로 죽었다 살아나면 헬스는 금방 돌아와 놓친다. 배포 때도 한 번 울린다(배포 표시 겸용).
+      - uid: api-restart
+        title: api 재시작
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: incident}
+        annotations:
+          summary: '{{ if $values.B }}api가 {{ $values.B.Value }}분 전에 다시 떴다{{ else }}api가 최근 10분 안에 다시 떴다{{ end }}{{ if $values.A }}(10분 동안 {{ $values.A.Value }}번){{ end }}. 배포 때도 한 번 울린다.'
+          check: 'GitHub Actions에서 방금 배포가 있었는지. 없으면 앱 EC2에서 docker inspect $(docker ps -aqf name=api) | grep OOMKilled, dmesg -T | grep -i oom'
+          action: '배포였으면 할 일 없음. OOM이면 같은 시각 batch 실행·힙 그래프를 보고 mem_limit·MaxRAMPercentage 조정 또는 batch 시각 분리. 10분에 여러 번이면 기동 실패 반복이라 api 로그(Loki)부터'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: 'max(changes(process_start_time_seconds{service="api"}[10m]))'}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {refId: B, instant: true, expr: 'round((time() - max(process_start_time_seconds{service="api"})) / 60)'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      # 앱 EC2만 본다. 모니터링 EC2는 Prometheus(8GB)·Loki(14일) 보관 한도로 묶는다.
+      - uid: disk-full
+        title: 디스크 부족
+        condition: C
+        for: 10m
+        noDataState: NoData
+        execErrState: Error
+        labels: {channel: incident}
+        annotations:
+          summary: '{{ if $values.A }}앱 EC2 루트 디스크가 {{ humanizePercentage $values.A.Value }} 찼다{{ if $values.B }}(남은 공간 {{ humanize1024 $values.B.Value }}B){{ end }}. 기준 85%.{{ else }}디스크 지표(node_filesystem_*{mountpoint="/"})가 안 들어온다.{{ end }}'
+          check: '앱 EC2에서 df -h /, docker system df, du -sh /opt/alkkuni/logs'
+          action: 'docker image prune -a(쓰지 않는 옛 이미지), /opt/alkkuni/logs 옛 deploy-*.log 정리. 지표가 안 들어오는 경우면 alkkuni-alloy 상태'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: 'max(1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})'}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model: {refId: B, instant: true, expr: 'min(node_filesystem_avail_bytes{mountpoint="/"})'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0.85]}}]}
+
+      # 5xx로 안 드러나는 실패(스케줄 집계, 외부 API 오류를 잡고 넘어간 곳)를 잡는다. 스택트레이스는 Alloy가 한 줄로 합친다.
+      # 로거(클래스)별로 나눠 울린다. Spring 기본 형식 "... ERROR 1 --- [app] [thread] c.a.api.Foo : 메시지"에서 ] 뒤 이름을 뽑는다.
+      - uid: api-error-log
+        title: api ERROR 로그
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: incident}
+        annotations:
+          summary: '{{ if $values.A }}api {{ $labels.logger }}에서 최근 10분 ERROR 로그 {{ $values.A.Value }}건.{{ else }}api ERROR 로그 질의가 실패했다(Loki).{{ end }}'
+          check: 'Grafana Explore Loki {service="api", level="ERROR"} |= "{{ $labels.logger }}"로 메시지·스택트레이스'
+          action: '5xx 비율도 울렸으면 그쪽 조치. 스케줄 작업(지표 집계 등)·외부 API 오류면 일시적인지 반복되는지 보고, 반복되면 이슈로 남긴다'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: loki
+            model: {refId: A, queryType: instant, expr: 'sum by (logger) (count_over_time({service="api", level="ERROR"} | regexp `\]\s+(?P<logger>[\w.$]+)\s+:\s` [10m]))'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+  - orgId: 1
+    name: batch
+    folder: alkkuni
+    interval: 1m
+    rules:
+      # 매일 작업(incremental·recall 04:00·04:30, backup 05:30 KST)이 26시간째 성공이 없다. 실패·미실행(cron 누락)을 함께 잡는다.
+      # 지표의 job 라벨은 수집 라벨(job)과 겹쳐 Prometheus에서 exported_job이 된다.
+      # 매달 도는 production은 기준이 달라 넣지 않았다.
+      - uid: job-stale
+        title: 작업 성공 없음
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: batch}
+        annotations:
+          summary: '{{ if $values.A }}{{ $labels.exported_job }} 작업이 {{ if $values.B }}{{ printf "%.0f" $values.A.Value }}시간째 성공하지 못했다(마지막 성공 {{ reReplaceAll ":\\d\\d \\+0000 UTC$" " KST" (humanizeTimestamp $values.B.Value) }}, 기준 26시간).{{ else }}한 번도 성공하지 못했다(job_run에 실패 기록만 있다).{{ end }}{{ else }}작업 성공 시각 질의가 실패했다(Prometheus).{{ end }}'
+          check: '앱 EC2에서 tail -50 /opt/alkkuni/logs/cron-{{ $labels.exported_job }}.log, sudo crontab -l, job_run 최근 행(status·error)'
+          action: '실패면 원인(식약처 API 오류·잠금 충돌) 해결 뒤 bash /opt/alkkuni/deploy/run-job.sh {{ $labels.exported_job }}(backup은 deploy/backup.sh)로 손으로 다시 돌린다. 기록이 없으면 cron 줄 복구'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: '(time() - max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"})) / 3600'
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            # finished_at이 마이크로초라 floor로 초 단위로 맞춘다(소수점이 있으면 밀리초가 찍혀 아래 치환이 안 맞는다, PR #87 리뷰).
+            # 템플릿에 시간대 함수가 없어 9시간을 더해 KST로 만들고 표시에서 "+0000 UTC"를 KST로 바꾼다. 성공이 없는(0) 작업은 빠져 "한 번도" 문장이 된다.
+            model: {refId: B, instant: true, expr: 'floor(max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"} > 0)) + 9 * 3600'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [26]}}]}
+
+      # job_run에 한 줄도 없는 작업은 위 시계열 자체가 없어 못 잡는다. absent()가 빠진 작업 이름을 라벨로 돌려준다.
+      # api가 죽어 지표가 통째로 없을 때는 api 다운이 잡으므로 api가 떠 있을 때만 본다.
+      - uid: job-missing
+        title: 작업 기록 없음
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: batch}
+        annotations:
+          summary: '{{ if $labels.exported_job }}{{ $labels.exported_job }} 작업의 실행 기록(job_run)이 한 줄도 없다. cron에 없거나 한 번도 돌지 않았다.{{ else }}작업 기록 질의가 실패했다(Prometheus).{{ end }}'
+          check: 'sudo crontab -l, job_run에서 select distinct job_name'
+          action: '빠진 작업의 cron 줄을 복구하고 손으로 한 번 돌린다'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: |
+                (absent(alkkuni_job_last_success_seconds{exported_job="incremental"})
+                  or absent(alkkuni_job_last_success_seconds{exported_job="recall"})
+                  or absent(alkkuni_job_last_success_seconds{exported_job="backup"}))
+                and on() max(up{service="api"}) == 1
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      # 식약처 API 오류처럼 잡고 넘어가는 ERROR가 새벽에 휴대폰을 울리지 않게 batch 채널로 보낸다. 진짜 실패는 작업 성공 없음이 잡는다.
+      - uid: batch-error-log
+        title: batch ERROR 로그
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {channel: batch}
+        annotations:
+          summary: '{{ if $values.A }}batch {{ $labels.logger }}에서 최근 10분 ERROR 로그 {{ $values.A.Value }}건.{{ else }}batch ERROR 로그 질의가 실패했다(Loki).{{ end }}'
+          check: 'Grafana Explore Loki {service="batch", level="ERROR"} |= "{{ $labels.logger }}"로 메시지'
+          action: '작업이 끝내 실패했는지는 작업 성공 없음 알림이 따로 잡는다. 식약처 API 오류를 잡고 넘어간 것이면 지켜보고, 반복되면 이슈로 남긴다'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: loki
+            model: {refId: A, queryType: instant, expr: 'sum by (logger) (count_over_time({service="batch", level="ERROR"} | regexp `\]\s+(?P<logger>[\w.$]+)\s+:\s` [10m]))'}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
