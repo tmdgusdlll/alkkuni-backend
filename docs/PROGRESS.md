@@ -105,6 +105,7 @@
       - 코드(`feat/monitoring-server`, 2026-12-08): `monitoring/`, `deploy/alloy/`(별도 compose), Nginx `log_format timed`. 로컬에서 두 compose를 띄워 수집까지 확인
       - [ ] (직접) 모니터링 EC2(t4g.small, 같은 VPC)·보안 그룹(9090·3100을 앱 SG에서만)·Tailscale, 앱 EC2 `/opt/alkkuni-alloy`에 alloy 띄우기(`.env`에 `MONITORING_HOST`). 앱 배포와 무관해 머지 순서는 상관없다
       - [ ] (머지·배포 뒤) Grafana에서 `up{service="api"}`·`pg_up`·`probe_success`·`{service="nginx"}` 확인, 앱 EC2 `docker stats`로 alloy 메모리(로컬 약 100MiB, 한도 192m)와 batch 중 남은 메모리 재측정
+      - [ ] (③ 대시보드 붙인 뒤 1~2주) 모니터링 EC2 `docker stats`·`free -m`로 피크 메모리를 재서 t4g.micro로 내릴지 정한다. 2026-12-08 small로 시작: 로컬 실측(빈 상태 약 340MiB)은 데이터·api 히스토그램·Prometheus 2시간 압축·kiosk 쿼리가 빠진 값이라 근거가 약하고, 일반 예산(Prometheus 500MB~, Loki 300MB~, Grafana 200MB~, OS 300MB~)이면 micro 1GB는 부족하다. 메모리 부족으로 모니터링이 불안정하면 알림이 끊긴다. 내리는 기준: 피크가 600MiB 아래로 꾸준하고 swap을 안 쓴다. 내리면 `monitoring/compose.yaml` mem_limit 합계를 1GB 안(예: prometheus 320·loki 192·grafana 256·alloy 96 = 864m)으로 줄이고 swap 1GB를 둔다
     - [ ] ③ 대시보드 1·2와 ★ 알림 규칙(레포 파일), CloudWatch 상태 검사. 2026-12-08 추가(PLANNING "모니터링·알림"): 바깥 접속★, 프론트 페이지별 5xx·응답 시간, 재시작★, ERROR 로그 수★, 401·403·429 비율, Postgres 연결·락·데드락, 새 작업 `absent()`★
 - [ ] **3단계: 인증 + 서랍** ‖ 회수 매칭(batch)
   - 먼저: 백업(`pg_dump` → S3, 매일 cron, 30일 보관)·복구 훈련(빈 Postgres에 복원, 행 수 대조, 걸린 시간 기록). 5단계에서 당김(2026-11-18), PLANNING.md "백업"
