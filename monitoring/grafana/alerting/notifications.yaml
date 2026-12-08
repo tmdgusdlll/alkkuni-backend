@@ -7,19 +7,23 @@ templates:
   - orgId: 1
     name: alkkuni
     template: |
-      {{ define "alkkuni.title" }}{{ if eq .Status "firing" }}🔴 [발생]{{ else }}✅ [복구]{{ end }} {{ (index .Alerts 0).Labels.alertname }}{{ if gt (len .Alerts) 1 }} 외 {{ len (slice .Alerts 1) }}건{{ end }}{{ end }}
+      {{/* NoData가 된 규칙은 alertname이 DatasourceNoData로 바뀌고 규칙 제목은 rulename 라벨로 간다(로컬 확인) */}}
+      {{ define "alkkuni.name" }}{{ if .Labels.rulename }}{{ .Labels.rulename }}{{ else }}{{ .Labels.alertname }}{{ end }}{{ end }}
+
+      {{/* 같은 채널로 묶이면 발생·복구가 섞인다. 제목은 발생 건만 센다(PR #87 리뷰) */}}
+      {{ define "alkkuni.title" }}{{ if .Alerts.Firing }}🔴 [발생] {{ template "alkkuni.name" (index .Alerts.Firing 0) }}{{ if gt (len .Alerts.Firing) 1 }} 외 {{ len (slice .Alerts.Firing 1) }}건{{ end }}{{ else }}✅ [복구] {{ template "alkkuni.name" (index .Alerts.Resolved 0) }}{{ if gt (len .Alerts.Resolved) 1 }} 외 {{ len (slice .Alerts.Resolved 1) }}건{{ end }}{{ end }}{{ end }}
 
       {{/* 발생: 문제·확인·조치(규칙 annotations summary·check·action). 복구: 이미 끝난 일이라 시각과 걸린 시간만 */}}
       {{ define "alkkuni.text" }}{{ range .Alerts -}}
       {{ if eq .Status "firing" -}}
-      *{{ .Labels.alertname }}*
+      *{{ template "alkkuni.name" . }}*
       *문제*  {{ .Annotations.summary }}
       *확인*  {{ .Annotations.check }}
       *조치*  {{ .Annotations.action }}
       시작: {{ .StartsAt | tz "Asia/Seoul" | date "01-02 15:04" }}
       <{{ .GeneratorURL }}|규칙 보기> · <{{ .SilenceURL }}|알림 끄기>
       {{- else -}}
-      *{{ .Labels.alertname }}* (복구)
+      *{{ template "alkkuni.name" . }}* (복구)
       {{ .StartsAt | tz "Asia/Seoul" | date "01-02 15:04" }} ~ {{ .EndsAt | tz "Asia/Seoul" | date "15:04" }} ({{ printf "%.0f" (.EndsAt.Sub .StartsAt).Minutes }}분)
       {{- end }}
 

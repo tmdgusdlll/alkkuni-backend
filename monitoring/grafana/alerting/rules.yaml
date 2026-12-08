@@ -6,7 +6,9 @@
 # check·action에 {{ }}가 든 명령어(docker inspect -f)를 쓰면 템플릿으로 읽혀 깨진다.
 # noDataState:
 #   OK       — 정상일 때 시계열이 없는 질의(오류 로그 0건, 트래픽 없음 등)
-#   Alerting — 데이터가 끊긴 것 자체가 장애인 질의
+#   Alerting — 데이터가 끊긴 것 자체가 장애인 질의. 단, 직전 알림이 있으면 마지막 정상 평가 때 문장을 그대로 들고 울린다(로컬 확인).
+#              시계열이 늘 하나인 질의(api 다운의 or vector(-1))에만 쓴다
+#   NoData   — 끊기면 DatasourceNoData라는 알림을 따로 만든다(이름은 rulename 라벨, 템플릿 alkkuni.name). 문장은 "지표가 안 들어온다" 쪽으로 쓴다
 # 화면에서 고친 내용은 다시 뜰 때 이 파일로 덮인다. 규칙은 여기서만 고친다.
 apiVersion: 1
 
@@ -17,16 +19,18 @@ groups:
     interval: 1m
     rules:
       # 대상마다 따로 울린다(job 라벨: integrations/blackbox/main·api, monitoring/config.alloy). 응답 코드 0은 응답을 못 받은 것이다.
+      # 지표가 끊기면 NoData로 따로 울린다(DatasourceNoData, 장애 채널). Alerting으로 두면 직전 알림이 마지막 정상 평가 때의
+      # 문장("…가 3분째 실패한다")을 그대로 들고 울려 사이트 장애로 읽힌다(로컬 확인, PR #87 리뷰).
       - uid: outside-down
         title: 바깥 접속 실패
         condition: C
         for: 3m
-        noDataState: Alerting
+        noDataState: NoData
         execErrState: Error
         labels: {channel: incident}
         annotations:
-          summary: '{{ if eq $labels.job "integrations/blackbox/api" }}api 헬스(kuromi.click/actuator/health){{ else }}메인 페이지(kuromi.click){{ end }}가 사용자 경로(인터넷 → CloudFront → Nginx)로 3분째 실패한다. {{ if $values.B }}{{ if eq $values.B.Value 0.0 }}응답을 못 받았다(10초 시간 초과·연결 거부·DNS·인증서 오류).{{ else }}응답 코드 {{ $values.B.Value }}.{{ end }}{{ end }}'
-          check: '같이 울린 api 다운이 있는지. 없으면 맥에서 curl -I https://kuromi.click, CloudFront 콘솔 오류율, Grafana probe_http_status_code'
+          summary: '{{ if not $values.A }}바깥 접속 확인 지표(probe_success)가 안 들어온다. 사이트 문제가 아니라 모니터링 EC2의 alloy(blackbox)가 멈췄을 수 있다.{{ else }}{{ if eq $labels.job "integrations/blackbox/api" }}api 헬스(kuromi.click/actuator/health){{ else }}메인 페이지(kuromi.click){{ end }}가 사용자 경로(인터넷 → CloudFront → Nginx)로 3분째 실패한다. {{ if $values.B }}{{ if eq $values.B.Value 0.0 }}응답을 못 받았다(10초 시간 초과·연결 거부·DNS·인증서 오류).{{ else }}응답 코드 {{ $values.B.Value }}.{{ end }}{{ end }}{{ end }}'
+          check: '같이 울린 api 다운이 있는지. 없으면 맥에서 curl -I https://kuromi.click, CloudFront 콘솔 오류율, Grafana probe_http_status_code. 문제가 "지표가 안 들어온다"면 모니터링 EC2에서 cd /opt/monitoring && docker compose ps alloy'
           action: 'api 다운도 울렸으면 그쪽부터. 서버 안은 정상이면 응답 코드 5xx는 Nginx·web 컨테이너, 응답 없음은 CloudFront 배포 상태·ACM 인증서 만료·Route 53 레코드'
         data:
           - refId: A
@@ -42,6 +46,7 @@ groups:
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}
 
       # 값으로 원인을 가른다: 0 = Alloy는 지표를 보내는데 api만 응답하지 않음, -1 = 앱 EC2 지표가 통째로 끊김.
+      # Alloy·EC2가 죽으면 remote write라 stale 표시가 오지 않아 마지막 up=1이 5분(lookback) 남는다. 60초 안 샘플만 인정한다(PR #87 리뷰).
       - uid: api-down
         title: api 다운
         condition: C
@@ -57,7 +62,7 @@ groups:
           - refId: A
             relativeTimeRange: {from: 300, to: 0}
             datasourceUid: prometheus
-            model: {refId: A, instant: true, expr: 'max(up{service="api"}) or on() vector(-1)'}
+            model: {refId: A, instant: true, expr: 'max(up{service="api"} and (time() - timestamp(up{service="api"}) < 60)) or on() vector(-1)'}
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}
@@ -186,7 +191,7 @@ groups:
         execErrState: Error
         labels: {channel: batch}
         annotations:
-          summary: '{{ if $values.A }}{{ $labels.exported_job }} 작업이 {{ if $values.B }}{{ $values.A.Value }}시간째 성공하지 못했다(마지막 성공 {{ reReplaceAll ":\\d\\d \\+0000 UTC$" " KST" (humanizeTimestamp $values.B.Value) }}, 기준 26시간).{{ else }}한 번도 성공하지 못했다(job_run에 실패 기록만 있다).{{ end }}{{ else }}작업 성공 시각 질의가 실패했다(Prometheus).{{ end }}'
+          summary: '{{ if $values.A }}{{ $labels.exported_job }} 작업이 {{ if $values.B }}{{ printf "%.0f" $values.A.Value }}시간째 성공하지 못했다(마지막 성공 {{ reReplaceAll ":\\d\\d \\+0000 UTC$" " KST" (humanizeTimestamp $values.B.Value) }}, 기준 26시간).{{ else }}한 번도 성공하지 못했다(job_run에 실패 기록만 있다).{{ end }}{{ else }}작업 성공 시각 질의가 실패했다(Prometheus).{{ end }}'
           check: '앱 EC2에서 tail -50 /opt/alkkuni/logs/cron-{{ $labels.exported_job }}.log, sudo crontab -l, job_run 최근 행(status·error)'
           action: '실패면 원인(식약처 API 오류·잠금 충돌) 해결 뒤 bash /opt/alkkuni/deploy/run-job.sh {{ $labels.exported_job }}(backup은 deploy/backup.sh)로 손으로 다시 돌린다. 기록이 없으면 cron 줄 복구'
         data:
@@ -196,12 +201,13 @@ groups:
             model:
               refId: A
               instant: true
-              expr: 'round((time() - max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"})) / 3600)'
+              expr: '(time() - max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"})) / 3600'
           - refId: B
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: prometheus
+            # finished_at이 마이크로초라 floor로 초 단위로 맞춘다(소수점이 있으면 밀리초가 찍혀 아래 치환이 안 맞는다, PR #87 리뷰).
             # 템플릿에 시간대 함수가 없어 9시간을 더해 KST로 만들고 표시에서 "+0000 UTC"를 KST로 바꾼다. 성공이 없는(0) 작업은 빠져 "한 번도" 문장이 된다.
-            model: {refId: B, instant: true, expr: 'max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"} > 0) + 9 * 3600'}
+            model: {refId: B, instant: true, expr: 'floor(max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"} > 0)) + 9 * 3600'}
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [26]}}]}
@@ -216,7 +222,7 @@ groups:
         execErrState: Error
         labels: {channel: batch}
         annotations:
-          summary: '{{ $labels.exported_job }} 작업의 실행 기록(job_run)이 한 줄도 없다. cron에 없거나 한 번도 돌지 않았다.'
+          summary: '{{ if $labels.exported_job }}{{ $labels.exported_job }} 작업의 실행 기록(job_run)이 한 줄도 없다. cron에 없거나 한 번도 돌지 않았다.{{ else }}작업 기록 질의가 실패했다(Prometheus).{{ end }}'
           check: 'sudo crontab -l, job_run에서 select distinct job_name'
           action: '빠진 작업의 cron 줄을 복구하고 손으로 한 번 돌린다'
         data:
