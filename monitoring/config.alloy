@@ -1,0 +1,34 @@
+// 모니터링 EC2의 바깥 접속 확인(PLANNING.md "모니터링·알림" 바깥 접속★).
+// 사용자와 같은 길(인터넷 → CloudFront → Nginx)로 메인 페이지와 api 헬스를 1분마다 부른다. 서버 안 헬스는 정상인데
+// CloudFront·Route 53·Nginx·인증서 문제로 사용자만 못 들어오는 경우를 잡는다. 결과는 probe_success·probe_duration_seconds.
+
+prometheus.exporter.blackbox "outside" {
+  config = "{ modules: { http_2xx: { prober: http, timeout: 10s, http: { preferred_ip_protocol: ip4 } } } }"
+
+  target {
+    name    = "main"
+    address = "https://kuromi.click/"
+    module  = "http_2xx"
+  }
+
+  // api 헬스. 메인 페이지만 보면 api가 죽어도 web은 200을 낼 수 있다. 검색 API는 CloudFront가 60초 캐시해(PUBLIC_CACHE)
+  // api가 죽어도 캐시 HIT로 200이 나올 수 있어 캐시하지 않는 헬스를 부른다(PR #86 리뷰).
+  target {
+    name    = "api"
+    address = "https://kuromi.click/actuator/health"
+    module  = "http_2xx"
+  }
+}
+
+prometheus.scrape "outside" {
+  targets         = prometheus.exporter.blackbox.outside.targets
+  scrape_interval = "1m"
+  scrape_timeout  = "15s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+  endpoint {
+    url = "http://prometheus:9090/api/v1/write"
+  }
+}

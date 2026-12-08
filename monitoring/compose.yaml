@@ -1,0 +1,82 @@
+# 모니터링 EC2(t4g.small, 계측 ②). Prometheus(지표)·Loki(로그)·Grafana(화면)와 바깥 접속 확인용 Alloy.
+# 앱 EC2의 Alloy가 9090(remote write)·3100(push)으로 밀어 보낸다. 보안 그룹은 이 두 포트를 앱 EC2 보안 그룹에서만 받고,
+# Grafana(3000)는 열지 않는다. 맥·아이패드는 Tailscale 사설망(100.x)으로 http://<tailscale IP>:3000에 들어온다.
+#
+# 띄우기(모니터링 EC2, /opt/monitoring):
+#   이 디렉터리(monitoring/)를 그대로 받아 두고, 같은 위치 .env에 GF_ADMIN_PASSWORD를 적은 뒤 docker compose up -d
+#   앱 EC2처럼 배포 파이프라인을 두지 않는다. 바꾸는 일이 드물어 손으로 받아 다시 띄운다(docker compose up -d).
+#
+# 메모리(2GB 중): prometheus 512m + loki 384m + grafana 384m + alloy 128m = 1,408m. grafana는 로컬에서 빈 상태로 198MiB였다. 띄운 뒤 docker stats로 다시 잰다.
+
+name: monitoring
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 앱 EC2 Alloy가 밀어 넣는 입구. Prometheus가 앱 EC2로 긁으러 가지 않는다(앱 EC2 인바운드 0).
+      - --web.enable-remote-write-receiver
+      # 30일 또는 8GB 중 먼저 닿는 쪽까지 둔다(EBS 20GB).
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=8GB
+    ports:
+      - "9090:9090"
+    volumes:
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *logging
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: -config.file=/etc/loki/loki.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.2.7
+    environment:
+      # 처음 뜰 때(grafana-data 볼륨이 빌 때)만 적용된다. 바꿀 때는 .env가 아니라
+      # docker compose exec grafana grafana cli admin reset-admin-password <새 비밀번호>
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?}
+      # 계정은 admin 하나. 접속 자체를 Tailscale로 막아서 가입·익명 접근은 기본값(끔) 그대로 둔다.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *logging
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+
+volumes:
+  prometheus-data:
+  loki-data:
+  grafana-data:

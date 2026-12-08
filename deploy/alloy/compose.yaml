@@ -1,0 +1,64 @@
+# 앱 EC2 수집기(계측 ②, config.alloy). 지표·로그를 모니터링 EC2로 밀어 보낸다. 포트를 열지 않는다.
+# 앱 배포(deploy.sh)와 분리한 별도 프로젝트다(PR #86 리뷰). 앱 배포·롤백이 수집기를 건드리지 않고, 수집기 설정이 틀려도 앱 배포는 막히지 않는다.
+# web처럼 앱 프로젝트의 네트워크(alkkuni_default)에 external로 들어와 api:8080·db:5432를 찾는다.
+#
+# 띄우기·설정 바꾸기(앱 EC2, root, /opt/alkkuni-alloy에 이 파일과 config.alloy):
+#   echo "MONITORING_HOST='<모니터링 EC2 사설 IP>'" > .env       # 처음 한 번
+#   docker compose --env-file /opt/alkkuni/.env --env-file .env up -d --force-recreate --wait
+# DB 접속 값은 앱 .env(/opt/alkkuni/.env, deploy.sh가 Parameter Store로 만든다)에서 띄울 때 한 번 읽는다.
+# DB 비밀번호를 바꾸면 위 명령으로 다시 띄운다. config.alloy는 바인드 마운트라 내용만 바뀌면 up이 다시 만들지 않아 --force-recreate를 붙인다.
+#
+# 메모리: 로컬 측정 약 100MiB. 앱 EC2 한도 합계에 더한다(compose.prod.yaml 머리 주석).
+
+name: alkkuni-alloy
+
+services:
+  alloy:
+    image: grafana/alloy:v1.22.0
+    # 호스트·컨테이너 지표의 instance 라벨이 hostname이다. 기본값(컨테이너 ID)이면 다시 만들 때마다 시계열이 끊긴다(로컬에서 확인).
+    hostname: alkkuni-prod
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      MONITORING_HOST: ${MONITORING_HOST:?}
+      # 비밀번호를 인코딩 없이 URL에 넣는다. DB_PASSWORD는 hex로 만든다(aws-setup 5-2 `openssl rand -hex`). 특수문자를 넣으면 이 줄도 고친다.
+      PG_DSN: postgresql://${DB_USERNAME:?}:${DB_PASSWORD:?}@db:5432/${DB_NAME:?}?sslmode=disable
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      # 로그를 어디까지 읽었는지·못 보낸 지표(WAL)를 둔다. 다시 띄워도 이어서 보낸다.
+      - alloy-data:/var/lib/alloy/data
+      # 컨테이너 찾기·로그·cAdvisor. 읽기 전용으로 붙여도 Docker API는 다 쓸 수 있어 사실상 root다.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # cAdvisor(컨테이너별 CPU·메모리)는 containerd와 호스트 cgroup을 직접 읽는다(아래 cgroup: host와 함께).
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      # 호스트 지표(메모리·swap·디스크)
+      - /proc:/host/proc:ro
+      - /:/host/root:ro,rslave
+    cgroup: host
+    # 설정을 읽었는지(/-/ready)만 본다. 위 명령의 --wait가 이걸 기다려 config.alloy가 틀리면 실패로 끝난다.
+    # 헬스체크가 없으면 재시작을 반복해도 --wait가 통과한다(로컬 확인). 이미지에 curl·wget이 없어 bash로 부른다.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+    mem_limit: 192m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  default:
+    name: alkkuni_default
+    external: true
+
+volumes:
+  alloy-data:

@@ -1,0 +1,129 @@
+// 앱 EC2 수집기(PLANNING.md "모니터링·알림"). 모든 것을 모니터링 EC2로 밀어 보낸다(push). 앱 EC2는 인바운드를 열지 않는다.
+// 지표: api /actuator/prometheus, 호스트(node_exporter 내장), 컨테이너별 CPU·메모리(cAdvisor 내장), Postgres(exporter 내장)
+// 로그: 이 서버의 모든 컨테이너 콘솔 로그(api·batch·db·nginx·web) → Loki
+// 띄우는 법은 같은 디렉터리 compose.yaml. MONITORING_HOST(모니터링 EC2 사설 IP)는 그 옆 .env에서 온다.
+
+prometheus.remote_write "monitoring" {
+  endpoint {
+    url = "http://" + sys.env("MONITORING_HOST") + ":9090/api/v1/write"
+  }
+  // 모니터링 서버가 잠깐 죽어도 WAL(alloy-data 볼륨)에 쌓았다가 다시 보낸다.
+}
+
+// --- api ---
+// Nginx로 내보내지 않는 경로라 같은 Docker 네트워크에서만 읽힌다.
+prometheus.scrape "api" {
+  targets         = [{"__address__" = "api:8080", "service" = "api"}]
+  metrics_path    = "/actuator/prometheus"
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.monitoring.receiver]
+}
+
+// --- 호스트: 메모리·swap·디스크·CPU ---
+prometheus.exporter.unix "host" {
+  procfs_path = "/host/proc"
+  rootfs_path = "/host/root"
+  // sysfs는 cAdvisor 때문에 호스트 /sys를 그대로 붙여 기본값(/sys)이 호스트다.
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.monitoring.receiver]
+}
+
+// --- 컨테이너별 CPU·메모리 ---
+prometheus.exporter.cadvisor "containers" {
+  docker_host      = "unix:///var/run/docker.sock"
+  docker_only      = true
+  storage_duration = "2m"
+}
+
+prometheus.scrape "containers" {
+  targets         = prometheus.exporter.cadvisor.containers.targets
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.monitoring.receiver]
+}
+
+// --- Postgres: 크기·연결 수·락·데드락 ---
+// 같은 Docker 네트워크(db:5432)로 붙어 5432를 열지 않는다. 접속 정보는 compose가 .env의 DB 값으로 만든다.
+prometheus.exporter.postgres "db" {
+  data_source_names = [sys.env("PG_DSN")]
+}
+
+prometheus.scrape "db" {
+  targets         = prometheus.exporter.postgres.db.targets
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.monitoring.receiver]
+}
+
+// --- 로그 ---
+// ponytail: 5초마다 컨테이너를 찾는다. batch(run --rm)가 5초 안에 끝나 지워지면 그 로그는 못 가져온다.
+// 그럴 일이 생기면 batch 로그를 파일로 남기고 loki.source.file로 읽는다.
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+}
+
+discovery.relabel "containers" {
+  targets = []
+
+  // compose 서비스 이름(api·batch·db·nginx·web)을 라벨로 쓴다. 컨테이너 이름은 다시 만들 때마다 달라질 수 있다.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.app.receiver]
+}
+
+loki.process "app" {
+  // api·batch는 Spring 기본 텍스트 로그다(서버에서 직접 읽으려고 JSON으로 바꾸지 않았다).
+  // 예외 스택트레이스 줄을 앞 줄에 붙이고, 레벨을 라벨로 뽑아 ERROR 로그 수를 센다(③ 알림).
+  stage.match {
+    selector = "{service=~\"api|batch\"}"
+
+    stage.multiline {
+      firstline     = "^\\d{4}-\\d{2}-\\d{2}T"
+      max_wait_time = "3s"
+    }
+
+    stage.regex {
+      expression = "^\\S+\\s+(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\\s"
+    }
+
+    stage.labels {
+      values = {level = ""}
+    }
+  }
+
+  // 소셜 계정 ID를 가린다. 첫 로그인이 겹쳐 member UNIQUE(V26)가 깨지면 db 로그와 api 스택트레이스(PSQLException)에
+  // "Key (provider, provider_user_id)=(KAKAO, 123…)"가 찍힌다. 서비스 구분 없이 모든 로그에 건다(PR #86 2차 리뷰).
+  stage.replace {
+    expression = "\\(provider, provider_user_id\\)=\\(([^)]*)\\)"
+    replace    = "***"
+  }
+
+  // 소셜 로그인 콜백(/login/oauth2/code/*?code=…&state=…)의 인가 코드를 가린다. 1회용이지만 다른 서버(Loki)에 14일 남는다(PR #86 리뷰).
+  stage.match {
+    selector = "{service=\"nginx\"}"
+
+    stage.replace {
+      expression = "[?&](?:code|state)=([^&\\s\"]+)"
+      replace    = "***"
+    }
+  }
+
+  forward_to = [loki.write.monitoring.receiver]
+}
+
+loki.write "monitoring" {
+  endpoint {
+    url = "http://" + sys.env("MONITORING_HOST") + ":3100/loki/api/v1/push"
+  }
+}
