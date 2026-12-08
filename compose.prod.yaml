@@ -13,12 +13,13 @@
 # 프론트와의 약속: 네트워크 alkkuni_default, 서비스 이름 web, 포트 3000. 바꾸면 프론트 레포도 함께 고친다.
 # 네트워크 이름은 바꾸지 않는다(2026-11-18 로컬 확인). deploy.sh가 up db nginx → up api로 나눠 올려 이름이 바뀌는 배포는
 # 옛 네트워크 삭제에서 실패하고, 롤백(.prev의 옛 파일)이 이름을 다시 바꿔 컨테이너가 멈추거나 두 네트워크로 갈라진다.
-# 백엔드만 down하면 web이 붙어 있어 네트워크 삭제가 실패한다. web부터 내린다.
+# 수집기 alloy(deploy/alloy/compose.yaml, 프로젝트 alkkuni-alloy)도 같은 방식으로 이 네트워크에 들어온다.
+# 백엔드만 down하면 web·alloy가 붙어 있어 네트워크 삭제가 실패한다. web·alloy부터 내린다.
 #
 # mem_limit(api·batch 640m, db 512m, nginx 64m)은 운영 첫 적재(46,401건, 2026-11-16)에서 잰 피크로 확인했다.
 # batch 381MiB, api 356MiB, db 254MiB, 남은 메모리 최소 337MiB, swap 4MiB, OOM 0회. 모두 한도 안이라 그대로 둔다.
 # 적재 중 검색 타임아웃 2회는 메모리가 아니라 CPU 경합(batch+db가 vCPU 2개 포화)이었다. 증분·회수는 새벽에 돌린다.
-# 한도 합계(2GB 중): 이 파일 2,048m(api 640 + batch 640 + db 512 + alloy 192 + nginx 64) + web(프론트 레포 compose 256m). alloy는 로컬에서 약 100MiB.
+# 한도 합계(2GB 중): 이 파일 1,856m(api 640 + batch 640 + db 512 + nginx 64) + web(프론트 레포 compose) + alloy 192m(별도 compose, 로컬 약 100MiB).
 # 한도는 상한이라 합이 2GB를 넘을 수 있지만, 실제 피크 합(위 실측 + web)이 넘지 않아야 한다. web을 붙이면 batch 실행 중 docker stats로 다시 잰다.
 
 # 프로젝트 이름을 고정한다. DB 볼륨(alkkuni_db-data)과 web이 들어오는 네트워크(alkkuni_default) 이름이 프로젝트 이름에서
@@ -116,41 +117,5 @@ services:
     mem_limit: 512m
     logging: *logging
 
-  # 수집기 하나(계측 ②, deploy/alloy/config.alloy). 지표·로그를 모니터링 EC2(MONITORING_HOST)로 밀어 보낸다.
-  # 포트를 열지 않는다. docker.sock은 컨테이너 찾기·로그·cAdvisor에 쓴다(읽기 전용으로 붙여도 API는 다 쓸 수 있어 사실상 root다).
-  alloy:
-    image: grafana/alloy:v1.22.0
-    command:
-      - run
-      - --storage.path=/var/lib/alloy/data
-      - /etc/alloy/config.alloy
-    environment:
-      MONITORING_HOST: ${MONITORING_HOST:-}
-      PG_DSN: postgresql://${DB_USERNAME:?}:${DB_PASSWORD:?}@db:5432/${DB_NAME:?}?sslmode=disable
-    volumes:
-      - ./deploy/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - alloy-data:/var/lib/alloy/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      # cAdvisor(컨테이너별 CPU·메모리)는 Docker가 쓰는 containerd와 호스트 cgroup을 직접 읽는다(아래 cgroup: host와 함께).
-      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
-      - /sys:/sys:ro
-      - /var/lib/docker:/var/lib/docker:ro
-      # 호스트 지표(메모리·swap·디스크)
-      - /proc:/host/proc:ro
-      - /:/host/root:ro,rslave
-    cgroup: host
-    # 설정을 읽었는지(/-/ready)만 본다. 모니터링 서버로 못 보내는 것은 헬스에 넣지 않는다(모니터링 장애가 앱 배포를 막지 않게).
-    # 헬스체크가 없으면 config.alloy가 틀려 재시작을 반복해도 deploy.sh의 --wait가 통과한다(로컬 확인). 이미지에 curl·wget이 없어 bash로 부른다.
-    healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
-      interval: 15s
-      timeout: 3s
-      start_period: 20s
-      retries: 3
-    restart: unless-stopped
-    mem_limit: 192m
-    logging: *logging
-
 volumes:
   db-data:
-  alloy-data:

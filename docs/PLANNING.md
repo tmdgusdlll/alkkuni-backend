@@ -311,12 +311,12 @@ I0030을 비롯한 식약처·공공데이터 API에는 제품 이미지가 없�
 - 구성: 모니터링 전용 EC2(t4g.small로 시작, 실측 후 조정)에 Grafana + Prometheus + Loki를 직접 운영한다. 앱 EC2에는 수집 에이전트 Grafana Alloy만 둔다. 앱 EC2의 2GB에 같이 올리면 `mem_limit` 합계(1,856MB)를 넘는다. Grafana Cloud(관리형)는 비교 후 직접 운영 경험을 위해 택하지 않았다.
   - 비용: 서버가 한 대 늘어 ADR-004 예산을 월 7만원으로 올렸다(2026-12-08, 모니터링 EC2 약 월 $21).
 - 연결 방향: 앱 EC2의 Alloy가 모니터링 EC2로 밀어 보낸다(push, Prometheus remote write 9090·Loki 3100). 모니터링 EC2는 같은 VPC의 앱 EC2 보안 그룹에서 오는 이 두 포트만 받는다. 앱 EC2 인바운드는 지금 0개(Nginx 80은 CloudFront만)이고, Grafana가 Postgres를 SQL로 읽는 대시보드(3~5)를 만들 때 모니터링 보안 그룹에서 오는 5432 하나만 연다(2026-12-07 노션 "모니터링·알림" 보완). 그전에는 DB가 필요한 알림을 api 지표로 돌린다(`alkkuni_job_last_success_seconds`).
-  - 파일(계측 ②, 2026-12-08): 앱 EC2는 `compose.prod.yaml`의 `alloy` + `deploy/alloy/config.alloy`(배포 묶음에 들어가 `deploy.sh`가 띄운다), 모니터링 EC2는 `monitoring/`(compose·Loki·Grafana 데이터 출처·바깥 접속 확인 Alloy, 손으로 받아 띄운다). 보관은 지표 30일(또는 8GB), 로그 14일.
+  - 파일(계측 ②, 2026-12-08): 앱 EC2는 `deploy/alloy/`(별도 compose 프로젝트 `alkkuni-alloy`, web처럼 `alkkuni_default` 네트워크에 붙는다. 앱 배포·롤백과 분리해 손으로 띄운다), 모니터링 EC2는 `monitoring/`(compose·Loki·Grafana 데이터 출처·바깥 접속 확인 Alloy, 손으로 받아 띄운다). 보관은 지표 30일(또는 8GB), 로그 14일.
 - 접속: Grafana를 인터넷에 공개하지 않는다. Tailscale로 모니터링 EC2와 운영자 기기(맥, 아이패드)를 사설망으로 묶는다. 아이패드 현황판은 Grafana `?kiosk` + 자동 새로고침.
 - 데이터 출처: 요청·JVM·커넥션 풀은 Micrometer Prometheus 엔드포인트, 호스트·컨테이너·Postgres(exporter, 같은 Docker 네트워크라 5432를 열지 않는다)는 Alloy, 바깥 접속 확인은 모니터링 EC2의 Alloy blackbox, 로그는 기본 텍스트 콘솔 로그 → Alloy → Loki(서버에서 직접 읽을 수 있게 JSON으로 바꾸지 않는다). 수집·회수·사용자 숫자는 대부분 DB에 이미 있어 Grafana에 Postgres를 읽기 전용 계정으로 붙여 SQL로 그린다(앱 코드 변경 최소).
 - 대시보드(★는 알림도 건다):
   1. 서비스: 요청 수, 5xx 비율★, 엔드포인트별 p95(검색·비교·상세), 헬스★, 401·403·429 비율(401·403 급증은 스캐닝, 429는 ENFORCE 뒤 정상 사용자가 막히는지), 한도 초과 횟수(`alkkuni_rate_limit_exceeded_total`)
-     - 바깥 접속★(2026-12-08): 모니터링 EC2에서 `https://kuromi.click` 메인·검색 API를 1분마다 부른다. 서버 안 헬스는 정상인데 CloudFront·Route 53·Nginx·인증서 문제로 사용자만 못 들어오는 경우를 잡는 유일한 수단
+     - 바깥 접속★(2026-12-08): 모니터링 EC2에서 `https://kuromi.click` 메인과 api 헬스(`/actuator/health`, 검색 API는 CloudFront 캐시라 api가 죽어도 200이 나올 수 있다)를 1분마다 부른다. 서버 안 헬스는 정상인데 CloudFront·Route 53·Nginx·인증서 문제로 사용자만 못 들어오는 경우를 잡는 유일한 수단
      - 프론트(2026-12-08): api 지표는 Next.js가 그리는 화면을 못 본다. Nginx 접근 로그에 응답 시간·upstream을 넣고 Loki에서 web·api의 페이지별 5xx·응답 시간을 본다
      - 재시작★(2026-12-08): `process_start_time_seconds`가 바뀌면 api가 다시 뜬 것이다. 메모리 부족으로 죽었다 살아나면 헬스는 금방 돌아와 놓친다. 배포 표시도 겸해 "마지막 배포 sha" 지표는 두지 않는다(sha는 `logs/deploy-<sha>.log`)
      - ERROR 로그 수★(2026-12-08, Loki): 5xx로 안 드러나는 실패(스케줄 집계, 외부 API 오류를 잡고 넘어간 곳)를 잡는다

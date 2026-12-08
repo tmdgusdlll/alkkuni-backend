@@ -1,7 +1,7 @@
 // 앱 EC2 수집기(PLANNING.md "모니터링·알림"). 모든 것을 모니터링 EC2로 밀어 보낸다(push). 앱 EC2는 인바운드를 열지 않는다.
 // 지표: api /actuator/prometheus, 호스트(node_exporter 내장), 컨테이너별 CPU·메모리(cAdvisor 내장), Postgres(exporter 내장)
 // 로그: 이 서버의 모든 컨테이너 콘솔 로그(api·batch·db·nginx·web) → Loki
-// MONITORING_HOST는 .env(Parameter Store /alkkuni/prod/MONITORING_HOST, 모니터링 EC2 사설 IP)에서 온다.
+// 띄우는 법은 같은 디렉터리 compose.yaml. MONITORING_HOST(모니터링 EC2 사설 IP)는 그 옆 .env에서 온다.
 
 prometheus.remote_write "monitoring" {
   endpoint {
@@ -99,6 +99,16 @@ loki.process "app" {
 
     stage.labels {
       values = {level = ""}
+    }
+  }
+
+  // 소셜 로그인 콜백(/login/oauth2/code/*?code=…&state=…)의 인가 코드를 가린다. 1회용이지만 다른 서버(Loki)에 14일 남는다(PR #86 리뷰).
+  stage.match {
+    selector = "{service=\"nginx\"}"
+
+    stage.replace {
+      expression = "[?&](?:code|state)=([^&\\s\"]+)"
+      replace    = "***"
     }
   }
 
