@@ -102,6 +102,13 @@ loki.process "app" {
     }
   }
 
+  // 소셜 계정 ID를 가린다. 첫 로그인이 겹쳐 member UNIQUE(V26)가 깨지면 db 로그와 api 스택트레이스(PSQLException)에
+  // "Key (provider, provider_user_id)=(KAKAO, 123…)"가 찍힌다. 서비스 구분 없이 모든 로그에 건다(PR #86 2차 리뷰).
+  stage.replace {
+    expression = "\\(provider, provider_user_id\\)=\\(([^)]*)\\)"
+    replace    = "***"
+  }
+
   // 소셜 로그인 콜백(/login/oauth2/code/*?code=…&state=…)의 인가 코드를 가린다. 1회용이지만 다른 서버(Loki)에 14일 남는다(PR #86 리뷰).
   stage.match {
     selector = "{service=\"nginx\"}"

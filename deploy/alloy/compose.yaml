@@ -15,6 +15,8 @@ name: alkkuni-alloy
 services:
   alloy:
     image: grafana/alloy:v1.22.0
+    # 호스트·컨테이너 지표의 instance 라벨이 hostname이다. 기본값(컨테이너 ID)이면 다시 만들 때마다 시계열이 끊긴다(로컬에서 확인).
+    hostname: alkkuni-prod
     command:
       - run
       - --storage.path=/var/lib/alloy/data

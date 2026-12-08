@@ -291,6 +291,7 @@
 - 헬스체크(`/-/ready`)는 유지한다. 없으면 재시작을 반복하는 alloy도 `up --wait`를 통과했다(로컬 확인). 이미지에 curl·wget이 없어 bash `/dev/tcp`로 부른다. DB 접속 값은 앱 `.env`를 `--env-file`로 함께 읽는다(띄울 때 한 번).
 - cAdvisor는 containerd 소켓·호스트 `/sys`·`cgroup: host`가 있어야 컨테이너별 지표가 나온다(없으면 `id="/"` 한 줄만). Postgres exporter는 앱 DB 계정을 그대로 쓴다(같은 서버·같은 `.env`라 새 계정을 만들어도 막히는 경로가 없다).
 - `/code-review`(Important 4·Nit 4) 반영: deploy.sh 관련 4건(설정만 바뀐 배포 미반영, 롤백에서 alloy 안 돌아감, PR 전 sha 롤백 실패, 이미지 pull 순서)은 alloy를 별도 compose로 떼어 내 없앴다(위). 검색 API는 CloudFront 60초 캐시라 api가 죽어도 프로브가 200일 수 있어 `/actuator/health`로 바꿨다. Nginx 로그의 OAuth `code`·`state` 값을 Alloy에서 `***`로 가린다(Loki 14일 보관, 로컬 확인). 의도됨: `PG_DSN`에 비밀번호를 인코딩 없이 넣는 것(운영 비밀번호는 hex, 주석), 모니터링 EC2 포트를 0.0.0.0에 여는 것(경계는 보안 그룹, Tailscale IP는 서버마다 달라 고정하기 어렵다)
+- 2차 `/code-review`(Important 1·Nit 5) 반영: ① 첫 로그인이 겹쳐 member UNIQUE가 깨지면 db 로그와 api 스택트레이스에 소셜 계정 ID(`Key (provider, provider_user_id)=(KAKAO, …)`)가 찍혀 Loki로 간다 → 모든 로그에서 `***`로 가린다(로컬 Loki 확인). ② 호스트·컨테이너 지표 instance가 컨테이너 ID라 다시 만들 때마다 시계열이 끊긴다 → `hostname: alkkuni-prod`(확인). ③ `run-job.sh`를 손으로 돌리면 TTY로 ANSI 색 코드가 붙어 레벨을 못 읽는다 → `run -T`. ④ Nginx 로그에 `X-Forwarded-For` 원본을 다시 남기고, 재시도로 urt가 여러 값일 때도 읽히게 LogQL 예시를 고쳤다. ⑤ Grafana 관리자 비밀번호는 처음 뜰 때만 적용된다고 주석
 - 로컬 확인: 앱 Alloy → 로컬 모니터링 스택으로 api(up=0, 로컬 api는 컨테이너가 아니라서)·호스트·컨테이너 13개·`pg_up=1`·blackbox 2개 `probe_success=1`, Loki에 컨테이너 로그. Spring 형식 가짜 로그로 `level` 라벨과 스택트레이스 합치기 확인. 처음 뜰 때 7일 넘은 옛 컨테이너 로그는 Loki가 거부한다(무해). Docker Desktop은 `/`를 `rslave`로 못 붙여 로컬에서만 뺐다.
 
 ### 2026-12-07 (계측 ① 앱 계측, `feat/metrics`)

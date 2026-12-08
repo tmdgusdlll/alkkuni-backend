@@ -13,7 +13,8 @@ compose() { docker compose -f compose.prod.yaml "$@"; }
 for _ in $(seq 24); do
   id=$(compose ps -q api)
   if [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ]; then
-    exec docker compose -f compose.prod.yaml run --rm --no-deps batch --alkkuni.job="$JOB"
+    # -T: 손으로 돌릴 때도 TTY를 붙이지 않는다. TTY가 있으면 Spring이 ANSI 색 코드를 내서 Alloy가 레벨·스택트레이스를 못 읽는다.
+    exec docker compose -f compose.prod.yaml run -T --rm --no-deps batch --alkkuni.job="$JOB"
   fi
   sleep 5
 done

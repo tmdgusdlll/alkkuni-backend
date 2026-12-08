@@ -50,6 +50,8 @@ services:
   grafana:
     image: grafana/grafana:13.2.7
     environment:
+      # 처음 뜰 때(grafana-data 볼륨이 빌 때)만 적용된다. 바꿀 때는 .env가 아니라
+      # docker compose exec grafana grafana cli admin reset-admin-password <새 비밀번호>
       GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?}
       # 계정은 admin 하나. 접속 자체를 Tailscale로 막아서 가입·익명 접근은 기본값(끔) 그대로 둔다.
       GF_ANALYTICS_REPORTING_ENABLED: "false"
