@@ -52,17 +52,20 @@ contactPoints:
 policies:
   - orgId: 1
     receiver: slack-incident
-    # 같은 채널에서 30초 안에 울린 규칙은 한 메시지로 묶는다(api가 죽으면 api 다운·바깥 접속 실패가 같이 온다).
-    group_by: [channel]
+    # 장애 채널은 규칙마다 따로 묶는다. 채널 하나로 묶으면 다른 알림(예: 배포 때 울린 api 재시작)이 살아 있는 동안
+    # 새 알림이 group_interval 차례까지 기다린다. 운영 시험(12-08)에서 api 다운 Slack이 Alerting 뒤 약 5분 늦은 이유다.
+    # 규칙별이면 새 종류의 장애는 group_wait(30초) 뒤 바로 오고, 같은 규칙 안의 변화(로거별 ERROR 로그 등)만 5분씩 묶인다.
+    # rulename: NoData가 된 알림은 alertname이 모두 DatasourceNoData라 원래 규칙 이름(rulename)으로 다시 나눈다. 평소 알림엔 없다.
+    # 대가: 앱 EC2가 통째로 죽으면 api 다운·바깥 접속 실패가 메시지 2개로 온다.
+    group_by: [channel, alertname, rulename]
     group_wait: 30s
-    # 그룹이 이미 있으면 새 알림은 다음 group_interval 차례까지 기다린다. 5m일 때 운영 api 다운이 약 9분 뒤에 왔다
-    # (2026-12-08, 새 그룹이던 로컬은 약 2.5분). 장애 채널은 1m로 줄인다.
-    group_interval: 1m
+    group_interval: 5m
     # 원인이 남아 있어도 4시간 동안은 다시 보내지 않는다.
     repeat_interval: 4h
     routes:
+      # 배치는 급하지 않고 실패 때 여러 규칙이 같이 울리기 쉬워 채널 하나로 묶어 메시지 수를 줄인다.
       - receiver: slack-batch
         object_matchers:
           - [channel, =, batch]
-        # 배치는 새벽에 몰려 울리니 5분 간격으로 묶어 메시지 수를 줄인다.
+        group_by: [channel]
         group_interval: 5m
