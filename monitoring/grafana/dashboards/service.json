@@ -414,7 +414,7 @@
       "id": 24,
       "type": "table",
       "title": "배치 작업",
-      "description": "매일 도는 작업(알림 규칙과 같은 incremental·recall·backup). api가 job_run을 1분마다 읽어 낸 지표(JobRunMetrics). 마지막 결과는 마지막으로 끝난 실행이다(RUNNING 제외). 26시간째 성공이 없으면 #alkkuni-배치 알림. 건수가 비어 있으면 작업이 알려 주지 않은 것(backup). 실패 원인은 아래 ERROR 로그(service=batch)로 본다",
+      "description": "매일 도는 작업(알림 규칙과 같은 incremental·recall·backup). api가 job_run을 1분마다 읽어 낸 지표(JobRunMetrics). 마지막 결과는 마지막으로 끝난 실행이다(RUNNING 제외). 26시간째 성공이 없으면 #alkkuni-배치 알림. 건수가 비어 있으면 작업이 건수를 알려 주지 않았거나(backup) 건수를 세기 전에 실패한 것(잠금 충돌 등). 실패 원인은 아래 ERROR 로그(service=batch)로 본다",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

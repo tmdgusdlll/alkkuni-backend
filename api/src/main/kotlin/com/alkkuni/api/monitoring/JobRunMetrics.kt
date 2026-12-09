@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component
  * - `alkkuni_job_last_failure_seconds{job}`: 마지막 FAILED 종료 시각. 실패가 없으면 0. 대시보드 표용(알림은 성공 없음이 맡는다).
  * - `alkkuni_job_last_run_status{job}`: 마지막으로 끝난 실행의 결과(성공 1, 실패 0). RUNNING은 결과가 아니라 보지 않는다.
  * - `alkkuni_job_last_run_processed{job}`·`alkkuni_job_last_run_changed{job}`: 그 실행의 처리·바뀐 건수.
- *   작업이 알려 주지 않은 건수(NULL, 예: backup)는 0이 아니라 시계열을 내지 않는다. "0건 바뀜"과 "모름"을 구별한다.
+ *   작업이 알려 주지 않았거나(backup) 세기 전에 실패한(잠금 충돌 등) 건수(NULL)는 0이 아니라 시계열을 내지 않는다. "0건 바뀜"과 "모름"을 구별한다.
  *
  * 오류 메시지는 지표에 넣지 않는다. 라벨로 넣으면 시계열이 끝없이 늘어난다. Loki의 batch ERROR 로그로 본다.
  */
