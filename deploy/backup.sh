@@ -16,7 +16,7 @@ start=$(date +%s)
 TMP=$(mktemp /opt/alkkuni/backup.XXXXXX)
 
 # 끝날 때 job_run에 'backup' 한 줄을 남긴다. api가 작업별 마지막 성공 시각 지표로 내고 Grafana가 "26시간째 성공 없음"을 잡는다
-# (JobLastSuccessMetrics, 성공이 한 번도 없으면 0). 실패도 FAILED로 남기고, DB가 죽어 못 남기면 성공 기록이 안 늘어 같은 알림에 걸린다.
+# (JobRunMetrics, 성공이 한 번도 없으면 0). 실패도 FAILED로 남기고, DB가 죽어 못 남기면 성공 기록이 안 늘어 같은 알림에 걸린다.
 # 버킷 확인보다 먼저 trap을 걸어 설정 누락으로 끝나는 날도 FAILED가 남게 한다.
 record() {
   local code=$? status=SUCCEEDED
