@@ -19,6 +19,11 @@ dependencies {
         exclude(group = "software.amazon.awssdk", module = "apache5-client")
     }
     implementation("software.amazon.awssdk:url-connection-client")
+    // 회수 알림 발송(SesMailSender). HTTP 클라이언트는 위와 같이 url-connection-client만 쓴다
+    implementation("software.amazon.awssdk:sesv2") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+    }
     testImplementation("org.springframework.boot:spring-boot-starter-restclient-test")
     // 적재 테스트용 DB. batch에는 Flyway가 없어 테스트에서만 api의 마이그레이션 파일로 스키마를 만든다.
     testImplementation("org.springframework.boot:spring-boot-starter-flyway")

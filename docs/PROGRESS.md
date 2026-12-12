@@ -187,6 +187,12 @@
       - 처음 한 번 확정(`feat/alert-email-confirm`, 2026-12-12): 운영 테스트에서 "로그인하면 알림 이메일이 이미 들어가 있다"는 지적 → 제공자 주소는 "이 주소로 받기"(같은 주소로 `PUT /api/me/email`, 204)를 눌러야 알림 주소가 된다. `GET /api/me`에 `alertEmailConfirmed`(= `email_verified AND email_from_user`). ③ 대상 조건은 `email_verified AND email_from_user AND recall_alert_enabled`(PLANNING "인증", ADR-007 수정 2). 프론트는 상세 첫 담기 모달·내 서랍 배너·알림 설정 "확인 전" 카드
         - PR #93 `/code-review`(Important 1 고침): 제공자 주소에 대문자가 섞여 있으면 같은 주소 비교가 실패해 "이 주소로 받기"가 확인 메일(202)로 빠지고 확정되지 않던 것 → 대소문자 무시 비교(확정하면 소문자로 저장)
       - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST). 토큰이 URL 쿼리에 있어 그 화면은 `Referrer-Policy: no-referrer`(또는 토큰을 읽은 뒤 주소에서 지우기)로 외부 요청에 새지 않게 한다(보안 리뷰 참고 사항)
+    - [ ] ③ 발송(`feat/recall-notify`, 2026-12-12): V30 `notification`(회원·회수 유니크, 탈퇴 CASCADE), batch `alkkuni.job=notify-recalls`(`RecallNotifier`·`NotifyRecallsJob`, 잠금 `notify-recalls`), SES 발송기는 batch에 따로(`SesMailSender`, `sesv2`만 추가). 대상·발송 규칙은 PLANNING "회수 매칭·알림"
+      - 대상 계산은 `INSERT … SELECT … ON CONFLICT DO NOTHING` 한 번, 보내기 직전 조건에서 빠진 `PENDING`은 지운다. 한 통마다 따로 커밋(도중에 죽어도 보낸 메일을 다시 보내지 않음). 실패(다시 보낼 것 포함)가 있으면 다 처리한 뒤 작업 실패
+      - 지표: 대시보드 배치 표·"작업 성공 없음" 규칙에 `notify-recalls` 추가. "작업 기록 없음"(absent) 규칙은 운영 첫 실행 뒤에 넣는다(먼저 넣으면 첫 09:00까지 계속 울린다)
+      - [ ] (배포 뒤, 직접) 첫 실행 전에 대상 수를 SELECT로 보고, `run-job.sh notify-recalls`를 손으로 한 번 돌려 받은 메일·`job_run`·`notification` 확인. 그다음 root crontab에 `0 0 * * * bash /opt/alkkuni/deploy/run-job.sh notify-recalls >> /opt/alkkuni/logs/cron-notify-recalls.log 2>&1`(UTC 00:00 = KST 09:00)
+      - [ ] (첫 09:00 실행 뒤) 여유 메모리 최저점 확인, `rules.yaml` job-missing에 `notify-recalls` 추가
+      - [ ] (③ 머지 뒤 프론트) `/my/alerts` "발송 준비 중" 배지, `/login`·메인 "회수 알림" 준비 중 문구 걷기, `/terms` 2조
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
@@ -312,6 +318,13 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-12 (4단계 ③ 회수 알림 발송, `feat/recall-notify`)
+- 보내기 직전 다시 확인: `PENDING` 행을 만든 뒤(일시 오류로 다음 날 다시 보낼 때) 회원이 알림을 끄거나 서랍에서 뺄 수 있다. 상태를 하나 더 두는 대신 조건에서 빠진 `PENDING`을 지운다. 다시 조건을 채우면 유니크 충돌 없이 다음 날 다시 들어온다(사용자 결정)
+- SES 발송기는 api 것을 옮기지 않고 batch에 따로 뒀다. core가 AWS SDK를 알면 안 되고, batch는 SES 발송 거부(`MessageRejected`·`BadRequest`, 그날 멈춤)와 일시 오류(다음 날 다시)를 갈라야 해서 예외도 다르다. 로그·예외에 주소를 남기지 않는 건 같다
+- 실패 판정은 작업이 한다. `RecallNotifier`는 건수만 돌려주고, `NotifyRecallsJob`이 다 보낸 뒤 실패가 있으면 `job_run` FAILED로 남긴다(한 회원 실패가 다른 회원 발송을 막지 않게)
+- 테스트 7개(Testcontainers): 보냄·문구, 조건 7가지 제외, 다시 돌려도 한 번, 보내기 전 끔·서랍 뺌이면 지움, 지금 주소로 보냄, 일시 오류 3번째 FAILED, SES 거부면 멈추고 PENDING 유지, 도중 탈퇴는 건너뜀. 확정 조건(`email_from_user`)을 일부러 빼면 실패하는 것 확인
+- PR #94 `/code-review`(Important 3 모두 고침): SES 거부를 주소 문제로 보고 바로 FAILED로 끝내, 샌드박스가 안 풀린 채 돌면 모든 알림이 영영 안 가던 것 → 계정 문제로 보고 상태를 두고 그날 멈춤. SENT 저장이 발송과 같은 try에 있어 저장 실패를 발송 실패로 세고 다음 날 다시 보내던 것 → try에는 발송만. 발송 도중 탈퇴하면 실패 기록 UPDATE가 0행이라 예외로 나머지 회원 발송이 멈추던 것 → 건너뜀
 
 ### 2026-12-12 (4단계 ② 알림 이메일, `feat/recall-email`)
 - 확인 메일을 api에서 보낸다. PLANNING이 api에 AWS SDK를 두지 않으려 한 것은 매일 도는 발송 스케줄러 얘기였고(메모리), 확인 메일은 사용자가 입력하는 순간 가야 해서 batch로 미룰 수 없다. 대신 SES 클라이언트를 첫 발송 때 만들어 발송이 없으면 SDK가 메모리에 오르지 않게 했다. SMTP(starter-mail)는 IAM 사용자 SMTP 비밀번호가 필요해 인스턴스 역할로 키 없이 보내는 지금 방식을 깨므로 쓰지 않았다

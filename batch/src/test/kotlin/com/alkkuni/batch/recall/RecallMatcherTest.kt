@@ -77,7 +77,7 @@ class RecallMatcherTest(
 
     @BeforeEach
     fun clean() {
-        jdbc.execute("TRUNCATE recall, recall_match_candidate, product, product_ingredient, product_category, shopping_link, drawer_item")
+        jdbc.execute("TRUNCATE recall, recall_match_candidate, notification, product, product_ingredient, product_category, shopping_link, drawer_item")
     }
 
     @Test

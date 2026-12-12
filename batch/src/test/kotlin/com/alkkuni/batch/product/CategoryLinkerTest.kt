@@ -32,7 +32,7 @@ class CategoryLinkerTest(
 
     @BeforeEach
     fun clean() {
-        jdbc.execute("TRUNCATE product, product_ingredient, product_category, shopping_link, drawer_item, recall_match_candidate, recall")
+        jdbc.execute("TRUNCATE product, product_ingredient, product_category, shopping_link, drawer_item, recall_match_candidate, notification, recall")
     }
 
     @Test

@@ -1,0 +1,4 @@
+# 테스트(@ActiveProfiles("test")). 메일은 보내지 않는다. 발송을 보는 테스트는 가짜 MailSender를 @Primary로 넣는다
+alkkuni:
+  mail:
+    type: log
