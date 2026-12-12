@@ -12,7 +12,6 @@ import com.alkkuni.core.product.repository.ProductCategoryRepository
 import com.alkkuni.core.product.repository.ProductIngredientRepository
 import com.alkkuni.core.product.repository.ProductRepository
 import com.alkkuni.core.product.repository.ShoppingLinkRepository
-import com.alkkuni.core.recall.entity.Recall
 import com.alkkuni.core.recall.repository.RecallRepository
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -36,7 +35,7 @@ class ProductDetailService(
 
         val rows = productIngredientRepository.findAllByProductIdOrderById(id)
         val ingredients = ingredientRepository.findAllById(rows.mapNotNull { it.ingredientId }.toSet()).associateBy { it.id }
-        val recalls = recallRepository.findAllByReportNoAndProductTypeOrderById(product.reportNo, Recall.HEALTH_FUNCTIONAL_FOOD)
+        val recalls = recallRepository.findAllByProductIdOrderById(id)
 
         return product.toDetailResponse(
             brand = product.brandId?.let { brandRepository.findByIdOrNull(it) }?.toRef(),

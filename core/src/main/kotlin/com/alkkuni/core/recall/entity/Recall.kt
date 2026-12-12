@@ -1,6 +1,7 @@
 package com.alkkuni.core.recall.entity
 
 import com.alkkuni.core.recall.enums.RecallListStatus
+import com.alkkuni.core.recall.enums.RecallMatchStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -69,6 +70,30 @@ class Recall(
     @Column(nullable = false)
     var lastSeenAt: LocalDateTime = seenAt
         protected set
+
+    // 연결된 제품(회수 1건 = 제품 1개). 제품 상세의 회수 이력과 회수 알림이 이걸로 찾는다
+    var productId: Long? = null
+        protected set
+
+    @Enumerated(EnumType.STRING)
+    var matchStatus: RecallMatchStatus? = null
+        protected set
+
+    // 제품에 연결된 시각. 발송 batch가 이 시각 전에 담긴 서랍에만 메일을 보낸다
+    var matchedAt: LocalDateTime? = null
+        protected set
+
+    /** 신고번호가 같은 제품에 자동으로 연결한다. */
+    fun autoMatch(productId: Long, at: LocalDateTime) {
+        this.productId = productId
+        matchStatus = RecallMatchStatus.AUTO_MATCHED
+        matchedAt = at
+    }
+
+    /** 번호로 연결하지 못했다. 사람이 볼 후보가 있으면 검수 대기, 없으면 후보 없음. */
+    fun needsReview(hasCandidates: Boolean) {
+        matchStatus = if (hasCandidates) RecallMatchStatus.PENDING_REVIEW else RecallMatchStatus.NO_MATCH
+    }
 
     /**
      * 이번 목록에 있었다. 원본 값이 고쳐졌을 수 있어 덮어쓰고, 빠졌던 건이면 다시 목록에 올린다.

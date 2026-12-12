@@ -8,6 +8,8 @@ import com.alkkuni.core.recall.enums.RecallListStatus
 import com.alkkuni.core.recall.repository.RecallRepository
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.http.MediaType
@@ -34,8 +36,11 @@ class RecallCollectJobTest {
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val client = FoodSafetyClient(builder, JsonMapper.builder().build(), "k")
     private val repository = mock(RecallRepository::class.java)
+    private val matcher = mock(RecallMatcher::class.java).also {
+        `when`(it.match(any() ?: LocalDateTime.MIN)).thenReturn(RecallMatcher.Result(0, 0, 0))
+    }
     private val job = RecallCollectJob(
-        client, LocalRawStore(Files.createTempDirectory("raw")), RecallSnapshotApplier(repository), noLock(), clock,
+        client, LocalRawStore(Files.createTempDirectory("raw")), RecallSnapshotApplier(repository), matcher, noLock(), clock,
     )
 
     private fun recall(seq: String, status: RecallListStatus = RecallListStatus.LISTED) =
@@ -65,6 +70,7 @@ class RecallCollectJobTest {
         assertEquals(earlier, gone.lastSeenAt) // 마지막으로 본 시각은 그대로 남는다
         assertEquals(RecallListStatus.LISTED, back.listStatus)
         assertEquals(LocalDateTime.now(clock), kept.lastSeenAt)
+        verify(matcher).match(LocalDateTime.now(clock))
     }
 
     @Test
@@ -103,6 +109,8 @@ class RecallCollectJobTest {
         assertTrue(e.message!!.contains("받은 일련번호 2건이 total_count 3건과 다르다"), e.message)
         assertEquals(listOf("1", "2"), created().sorted())
         assertEquals(RecallListStatus.LISTED, stored.listStatus)
+        // 덜 받은 날에도 저장한 새 회수는 매칭해 둔다. 알림이 하루 늦어지지 않게 한다
+        verify(matcher).match(LocalDateTime.now(clock))
     }
 
     @Test

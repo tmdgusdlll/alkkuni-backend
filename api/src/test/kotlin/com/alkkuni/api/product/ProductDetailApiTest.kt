@@ -40,8 +40,9 @@ class ProductDetailApiTest(
     @BeforeEach
     fun clean() {
         jdbc.update("DELETE FROM product_ingredient")
-        jdbc.update("DELETE FROM product")
+        // 회수가 제품을 가리키므로(V28 recall.product_id) 회수를 먼저 지운다
         jdbc.update("DELETE FROM recall")
+        jdbc.update("DELETE FROM product")
     }
 
     @Test
@@ -174,15 +175,18 @@ class ProductDetailApiTest(
     }
 
     @Test
-    fun `신고번호가 정확히 같은 회수만 붙는다`() {
+    fun `매칭으로 이 제품에 연결된 회수만 붙는다`() {
         val id = product("메타그린 슬림업", reportNo = "20040017031282")
-        recall("20040017031282", "메타그린 슬림업", "초산에틸 검출")
-        recall("20040017031282", "메타그린 슬림업", "초산에틸 검출(재검사)", listStatus = "DELISTED")
-        // 이름이 같아도 신고번호가 다르면 같은 제품인지 알 수 없어 붙이지 않는다
-        recall("20040017031273", "메타그린 슬림업", "다른 품목")
-        recall(null, "메타그린 슬림업", "신고번호 없음")
-        // 일반 식품 회수는 번호가 우연히 같아도 붙이지 않는다
-        recall("20040017031282", "슬림 음료", "일반 식품", productType = "가공식품")
+        val other = product("메타그린 슬림업", reportNo = "20040017031273")
+        recall("20040017031282", "메타그린 슬림업", "초산에틸 검출", productId = id, matchStatus = "AUTO_MATCHED")
+        // 사람이 확정한 회수도 붙는다. 목록에서 빠진 회수도 이력으로 남긴다
+        recall(null, "메타그린 슬림업", "초산에틸 검출(재검사)", listStatus = "DELISTED", productId = id, matchStatus = "CONFIRMED")
+        // 이름이 같아도 다른 제품에 연결된 회수는 붙지 않는다
+        recall("20040017031273", "메타그린 슬림업", "다른 품목", productId = other, matchStatus = "AUTO_MATCHED")
+        // 검수 대기(후보만 있음)는 아직 이 제품의 회수가 아니다
+        recall(null, "메타그린 슬림업", "검수 대기", matchStatus = "PENDING_REVIEW")
+        // 번호가 같아도 매칭 전이면 붙지 않는다(배포 때 V28이 연결하고, 그 뒤는 매일 수집 끝에 연결한다)
+        recall("20040017031282", "메타그린 슬림업", "매칭 전")
 
         mvc.get("/api/products/$id").andExpect {
             jsonPath("$.data.recalls[*].reason") { value(contains("초산에틸 검출", "초산에틸 검출(재검사)")) }
@@ -299,13 +303,16 @@ class ProductDetailApiTest(
         reason: String,
         listStatus: String = "LISTED",
         productType: String = "건강기능식품",
+        productId: Long? = null,
+        matchStatus: String? = null,
     ) {
         jdbc.update(
             """
-            INSERT INTO recall (source_seq, report_no, product_name, product_type, reason, list_status, first_seen_at, last_seen_at)
-            VALUES (?, ?, ?, ?, ?, ?, now(), now())
+            INSERT INTO recall (source_seq, report_no, product_name, product_type, reason, list_status, first_seen_at, last_seen_at,
+                                product_id, match_status, matched_at)
+            VALUES (?, ?, ?, ?, ?, ?, now(), now(), ?, ?, CASE WHEN ?::bigint IS NULL THEN NULL ELSE now() END)
             """,
-            "S${seq++}", reportNo, productName, productType, reason, listStatus,
+            "S${seq++}", reportNo, productName, productType, reason, listStatus, productId, matchStatus, productId,
         )
     }
 }

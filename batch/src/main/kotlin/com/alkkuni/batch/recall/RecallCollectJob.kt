@@ -20,6 +20,9 @@ import java.time.LocalDateTime
  * 새 건 저장·갱신은 하고 빠짐 처리만 건너뛴 뒤, 실패로 끝내 알람이 울리게 한다.
  * 덜 받은 날 전부 멈추면 그 안에 있던 새 회수도 저장되지 않아 알림이 늦어진다.
  *
+ * 저장한 뒤 회수를 제품에 연결한다([RecallMatcher], 자기 트랜잭션). 덜 받은 날에도 새 회수는 저장됐으므로 매칭까지 하고 실패한다.
+ * 매칭이 실패해도 수집은 이미 커밋돼 있고, 다음 실행이 아직 매칭 안 된 회수를 다시 맞춘다.
+ *
  * [RecallSnapshotApplier.apply]가 자기 트랜잭션으로 먼저 커밋하고, 그 뒤 마지막 check가 실패한다.
  * 이 클래스(run·collect)에 `@Transactional`을 걸면 그 실패가 저장까지 롤백하므로 걸지 않는다.
  *
@@ -31,6 +34,7 @@ class RecallCollectJob(
     private val client: FoodSafetyClient,
     private val rawStore: RawStore,
     private val applier: RecallSnapshotApplier,
+    private val matcher: RecallMatcher,
     private val jobLock: JobLock,
     private val clock: Clock,
 ) : ApplicationRunner {
@@ -72,6 +76,11 @@ class RecallCollectJob(
         )
         run.processed = seqCount
         run.changed = result.created + result.delisted + result.relisted
+        val matched = matcher.match(collectedAt)
+        log.info(
+            "회수 매칭 완료: 자동 연결 {}건, 검수 대기 {}건, 후보 없음 {}건",
+            matched.autoMatched, matched.pendingReview, matched.noMatch,
+        )
         // 새 건·갱신은 이미 반영했다. 빠짐 처리를 건너뛴 날은 실패로 끝내 다음 실행 전에 사람이 보게 한다.
         check(result.delistSkipped == null) { "$SERVICE 빠짐 처리를 건너뛰었다: ${result.delistSkipped}" }
     }

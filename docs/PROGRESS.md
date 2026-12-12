@@ -168,7 +168,12 @@
   - 회원 단위 호출 제한(Bucket4j, PLANNING.md "보안 운영" 2겹): 서랍 쓰기·알림 설정·이메일 발송 요청부터. 처음엔 로그만 남기는 모드로 한도 확인
     - [ ] D 백엔드(`feat/member-rate-limit`, 2026-12-07, PR #83, 머지·LOG_ONLY로 배포 끝. 운영 로그 확인 뒤 ENFORCE 전환이 남음): 로그인한 회원 id 기준 메모리 버킷(Bucket4j + Caffeine `expireAfterAccess`), 대상은 서랍 쓰기(`PUT`·`DELETE /api/drawer/items/**`). GET·비로그인은 세지 않는다(Nginx가 IP 단위로 이미 센다). 인증 뒤의 `HandlerInterceptor`라 `SecurityConfig`는 안 고쳤다. 한도 `alkkuni.rate-limit.limits.drawer-write` 기본 1분 30번(서랍 20개를 1분 안에 다 채우고 몇 개 바꿔도 남는 값). `alkkuni.rate-limit.mode=LOG_ONLY`로 시작해 넘쳐도 통과시키고 warn `회원 호출 한도 초과`만 남긴다. 운영 로그에서 정상 사용자가 안 걸리는 걸 본 뒤 `ENFORCE`(429 `TOO_MANY_REQUESTS` + `Retry-After`)로 바꾸고 체크한다. 새 회원 쓰기 API(탈퇴·알림 설정·이메일 발송)는 `MemberRateLimitConfig`에 경로 한 줄 + 한도 설정 하나로 붙인다 PR #83 리뷰(Important 0·Nit 3 모두 고침): 한도 초과 warn을 회원마다 period에 한 번만(LOG_ONLY에서 두드리는 회원 하나가 로그를 쌓지 않게), 잘못된 한도 값(capacity 0·period 0)은 첫 요청 500 대신 기동 때 실패, "조회는 세지 않는다" 테스트가 패턴 밖 경로라 아무것도 확인하지 못해 인터셉터 단위 테스트로 옮김
 - [ ] **4단계: 회수 알림** ‖ 관리자·검수 API
-  - Outbox + SES 발송(서랍과 회수 매칭이 모두 있어야 함)
+  - 회수 매칭·알림(PLANNING.md "회수 매칭·알림", ADR-007 수정). PR 순서 ① 매칭 → ② 알림 이메일 → ③ `notification`·`notify-recalls` → ④ 관리자 검수
+    - [ ] ① 매칭(`feat/recall-match`, 2026-12-12): V28(`recall.product_id`·`match_status`·`matched_at`, `recall_match_candidate`), `RecallMatcher`(번호 일치 + 건강기능식품만 자동, 아니면 제품명 `similarity` 0.4 이상 상위 5개 후보, 제조사 유사도는 순위 가점 0.1배만), 회수 수집 끝에 매칭 + `alkkuni.job=match-recalls`(수동, 같은 I0490 잠금), 상세 회수 이력은 `recall.product_id`로 찾는다
+      - V28이 지금 번호로 연결되는 회수를 배포 때 바로 연결한다(상세 조회 전환 뒤 첫 수집까지 이력이 비지 않게). 검수 대기 후보는 다음 새벽 수집이나 배포 뒤 `run-job.sh match-recalls`로 생긴다
+      - 로컬 실데이터(건강기능식품 회수 30건): 자동 12(V28), 검수 대기 18·후보 없음 0, 후보 76개(0.400~1.000, 0.5 이상 61개). 다시 돌려도 76개 그대로. 8081 상세 API에 연결된 회수가 나오는 것 확인
+      - 리뷰(서브에이전트, Important 0·Nit 2 모두 고침): 거절한 후보가 상위 5개 자리를 계속 차지해 6위 이하 진짜 짝이 영영 안 올라오던 것(후보 쿼리에서 REJECTED 제외, PENDING은 빼지 않아 실행마다 늘지 않음), 검수 대기였던 회수가 번호로 자동 연결될 때 남은 PENDING 후보가 검수 목록에 떠서 수락하면 자동 연결을 덮을 수 있던 것(자동 연결 때 지움)
+      - 남는 한계: 자동 연결된 회수의 신고번호를 식약처가 나중에 고쳐도 다시 맞추지 않는다(연결된 건은 다시 보지 않음). 검수 API(④)에서 연결 해제를 둘 때 같이 본다
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
