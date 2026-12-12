@@ -39,7 +39,8 @@ class EmailVerificationService(
         // 같은 회원의 동시 요청을 줄 세워 1분·하루 한도를 넘지 않게 한다(서랍 담기와 같은 회원 행 잠금)
         val member = memberRepository.findForUpdate(memberId) ?: throw ApiException(ErrorCode.UNAUTHORIZED)
         val email = rawEmail.trim().lowercase()
-        if (member.emailVerified && member.email == email) {
+        // 제공자 주소는 받은 대소문자 그대로 저장돼 있어 대소문자를 무시하고 비교한다(PR #93 리뷰). 확정하면 소문자로 저장된다
+        if (member.emailVerified && member.email.equals(email, ignoreCase = true)) {
             // 제공자가 준 주소를 그대로 입력한 경우. 이미 확인된 주소라 메일은 필요 없지만, 회원이 알림 받을 곳으로 골랐으니
             // 다음 로그인 때 제공자 값(동의 철회로 빈 값 등)으로 덮이지 않게 한다(PR #92 리뷰)
             if (!member.emailFromUser) member.verifyEmail(email)

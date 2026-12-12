@@ -139,9 +139,14 @@ class AlertSettingApiTest(
 
     @Test
     fun `이미 확인된 같은 주소면 메일을 보내지 않고 다음 로그인 때 덮이지 않게 한다`() {
-        val (memberId, user) = login("a", email = "same@example.com", verified = true)
+        // 제공자가 대문자 섞인 주소를 줘도 같은 주소로 본다(PR #93 리뷰)
+        val (memberId, user) = login("a", email = "Same@Example.com", verified = true)
+        // 제공자 주소는 확인됐어도 회원이 "이 주소로 받기"를 누르기 전엔 알림 주소로 확정되지 않는다
+        mvc.get("/api/me") { with(user) }.andExpect { jsonPath("$.data.alertEmailConfirmed") { value(false) } }
+
         requestEmail(user, "Same@Example.com").andExpect { status { isNoContent() } }
         assertTrue(emailSender.sent.isEmpty())
+        mvc.get("/api/me") { with(user) }.andExpect { jsonPath("$.data.alertEmailConfirmed") { value(true) } }
 
         // 제공자 이메일 동의를 철회하고 다시 로그인해도 회원이 고른 주소는 남는다
         loginService.login(SocialProfile(AuthProvider.KAKAO, "a", null, false, null))

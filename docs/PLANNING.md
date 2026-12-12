@@ -255,7 +255,7 @@ I0030을 비롯한 식약처·공공데이터 API에는 제품 이미지가 없�
 - **매칭 규칙**: 신고번호 일치 + 건강기능식품만 자동(`AUTO_MATCHED`). 나머지는 제품명 trigram 유사도 0.4 이상 상위 5개를 후보로(`PENDING_REVIEW`), 후보가 없으면 `NO_MATCH`, 사람이 수락하면 `CONFIRMED`. 이름으로는 자동 연결하지 않는다: 유사도 1.00이어도 "멀티비타민 올인원"처럼 같은 이름이 여러 회사에 있고, 0.60인 "메타그린 슬림 플러스/골드 플러스"는 다른 제품이다. 0.4는 진짜 짝을 놓치지 않으려는 후보 기준이다(로컬에서 맞는 짝은 모두 0.5 이상). 회수 1건 = 제품 1개.
 - **매칭 시점**: 매일 회수 수집 끝에 새 회수와 아직 `PENDING_REVIEW`·`NO_MATCH`인 회수를 다시 맞춘다(그사이 제품이 적재됐을 수 있다). 따로 돌리는 `alkkuni.job=match-recalls`도 둔다.
 - **상세 화면 회수 이력**은 신고번호 조회 대신 `recall.product_id`로 찾는다. 화면은 그대로, 사람이 확정한 회수까지 보인다.
-- **대상 계산(③)**: `drawer_item` × `member.email_verified` × `recall.list_status = 'LISTED'`, 그리고 `drawer_item.created_at <= recall.matched_at`(회수 뒤에 담은 서랍은 메일 없이 화면 경고만). 처음 켤 때 이미 `LISTED`인 회수도 대상이다(소비기한이 남은 회수만 목록에 있어 지금도 유효한 경고).
+- **대상 계산(③)**: `drawer_item` × `member.email_verified AND member.email_from_user`(회원이 확정한 주소, "인증" 절) × `member.recall_alert_enabled` × `recall.list_status = 'LISTED'`, 그리고 `drawer_item.created_at <= recall.matched_at`(회수 뒤에 담은 서랍은 메일 없이 화면 경고만). 처음 켤 때 이미 `LISTED`인 회수도 대상이다(소비기한이 남은 회수만 목록에 있어 지금도 유효한 경고).
 - **발송(④)**: 보낸 뒤 `SENT` 표시(최소 한 번, 드물게 1통 중복). 일시 오류는 SDK 재시도 → `PENDING` 유지·`attempts` +1 → 3일째 `FAILED`. 주소 문제는 바로 `FAILED`. 탈퇴하면 `ON DELETE CASCADE`로 행도 지운다.
 - **발송 시각 09:00 KST**(cron `0 0 * * *` UTC): 새벽 수집 직후 보내면 새벽에 알림이 울린다.
 - **batch에서 보내는 이유**: api `@Scheduled`면 api에 AWS SDK가 상주한다(지금 batch에만 있음). 한 달 1~2건이라 하루 한 번 뜨는 batch로 충분하다. 관리자 확정 뒤 다음 날까지가 너무 늦으면 발송만 api로 옮긴다.
@@ -287,6 +287,7 @@ PR 순서: ① 매칭(V28 `recall.product_id`·`match_status`·`matched_at`, `re
 - Spring Security OAuth2 Client, 카카오·네이버·구글. 제공자를 추상화해 추가가 쉽게 한다.
 - 이메일은 회수 알림에 필요하다. 3단계는 제공자가 준 이메일과 인증 여부(`member.email_verified`)만 저장하고, 없어도 가입·서랍은 된다. 직접 입력과 확인 메일은 4단계에서 회수 알림을 켤 때 받는다(2026-12-06). 확인 없이 받은 주소는 오타로 알림이 사라지거나 반송으로 SES가 막힐 수 있어 알림은 인증된 주소로만 보낸다.
   - 직접 입력(4단계 ②, 2026-12-12): `PUT /api/me/email` → api가 SES로 확인 메일(24시간 링크, 토큰은 DB에 SHA-256만) → 프론트 `/email/verify?token=`이 `POST /api/email/verify`(로그인·CSRF 없음). 링크를 누른 주소만 `member.email`이 되고, 다음 로그인 때 제공자 이메일로 덮지 않는다(`email_from_user`). 확인 메일은 회원마다 1분 1통·하루 5통. 회수 알림은 기본 켬, `PUT /api/me/recall-alert`로 끈다
+  - 처음 한 번 확정(2026-12-12): 제공자 주소는 로그인할 때 그대로 저장하지만, 회원이 동의하지 않은 주소로 알림이 가지 않게 **"이 주소로 받기"를 한 번 눌러야** 알림 주소가 된다. 확정은 같은 주소로 `PUT /api/me/email`(이미 확인된 주소라 메일 없이 `email_from_user=true`, 204). 확인 메일은 보내지 않는다(제공자가 이미 확인했고, 클릭 한 번이면 충분하다). `/api/me`의 `alertEmailConfirmed`(= `email_verified AND email_from_user`)로 화면이 상세 첫 담기 모달·내 서랍 배너·알림 설정 카드에서 확정을 받는다. 네이버는 인증 여부를 주지 않아 받은 주소를 인증으로 보는 약점도 이 확정으로 덮는다. 발송 대상은 `email_verified AND email_from_user AND recall_alert_enabled`
   - 확인 메일만 api가 보낸다. 사용자가 입력한 순간 가야 해서 batch로 미룰 수 없다. SES 클라이언트는 첫 발송 때 만든다(발송이 없으면 SDK가 메모리에 안 오른다). 회수 알림 발송은 batch(`notify-recalls`) 그대로다
 - 여러 제공자로 가입한 같은 사람의 계정은 MVP에서 자동 병합하지 않는다.
 - 카카오 연결 해제 웹훅·네이버 연결끊기 알림을 받으면 해당 소셜 계정과 회원 정보를 삭제한다(멱등). 공개 HTTPS 주소가 필요하므로 배포 후 등록.
