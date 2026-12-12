@@ -268,6 +268,23 @@ class RecallMatcherTest(
         assertTrue(other != matchOf(recall).productId)
     }
 
+    @Test
+    fun `거절된 짝은 신고번호가 같아도 자동 연결하지 않고 후보 검수로 보낸다`() {
+        // 관리자가 연결을 해제하면 그 짝을 REJECTED로 남긴다(PR ④). 번호가 그대로면 다음 새벽에 다시 붙으면 안 된다
+        val rejected = product("2004001", "메타그린 슬림업")
+        val recall = recall("2004001", "메타그린 슬림업")
+        jdbc.update(
+            "INSERT INTO recall_match_candidate (recall_id, product_id, score, status, created_at) VALUES (?, ?, 1.000, 'REJECTED', ?)",
+            recall, rejected, at,
+        )
+
+        val result = matchAt(at)
+
+        assertEquals(Match(null, "NO_MATCH", null), matchOf(recall))
+        assertEquals(listOf(Candidate(rejected, "1.000", "REJECTED")), candidates(recall))
+        assertEquals(0, result.autoMatched)
+    }
+
     data class Match(val productId: Long?, val status: String?, val matchedAt: LocalDateTime?)
     data class Candidate(val productId: Long, val score: String, val status: String)
 
