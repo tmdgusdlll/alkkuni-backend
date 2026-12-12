@@ -4,3 +4,8 @@ spring:
     import: optional:file:.env[.properties]
   datasource:
     url: jdbc:postgresql://localhost:5432/${DB_NAME}
+
+alkkuni:
+  # 메일을 보내지 않고 본문을 로그로 남긴다. 확인 링크는 로그에서 복사한다
+  mail:
+    type: log

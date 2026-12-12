@@ -12,3 +12,6 @@ alkkuni:
     # 리다이렉트 URI를 요청 Host에서 만들지 않고 고정한다. CloudFront가 원본에 넘기는 Host에 기대지 않으려는 것이다.
     base-url: https://kuromi.click
     front-url: https://kuromi.click/
+  # 확인 메일을 SES로 보낸다. EC2 인스턴스 역할(alkkuni-ec2)에 ses:SendEmail 권한이 있어야 한다(docs/guide/aws-setup.md)
+  mail:
+    type: ses

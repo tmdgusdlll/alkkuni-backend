@@ -286,6 +286,8 @@ PR 순서: ① 매칭(V28 `recall.product_id`·`match_status`·`matched_at`, `re
 
 - Spring Security OAuth2 Client, 카카오·네이버·구글. 제공자를 추상화해 추가가 쉽게 한다.
 - 이메일은 회수 알림에 필요하다. 3단계는 제공자가 준 이메일과 인증 여부(`member.email_verified`)만 저장하고, 없어도 가입·서랍은 된다. 직접 입력과 확인 메일은 4단계에서 회수 알림을 켤 때 받는다(2026-12-06). 확인 없이 받은 주소는 오타로 알림이 사라지거나 반송으로 SES가 막힐 수 있어 알림은 인증된 주소로만 보낸다.
+  - 직접 입력(4단계 ②, 2026-12-12): `PUT /api/me/email` → api가 SES로 확인 메일(24시간 링크, 토큰은 DB에 SHA-256만) → 프론트 `/email/verify?token=`이 `POST /api/email/verify`(로그인·CSRF 없음). 링크를 누른 주소만 `member.email`이 되고, 다음 로그인 때 제공자 이메일로 덮지 않는다(`email_from_user`). 확인 메일은 회원마다 1분 1통·하루 5통. 회수 알림은 기본 켬, `PUT /api/me/recall-alert`로 끈다
+  - 확인 메일만 api가 보낸다. 사용자가 입력한 순간 가야 해서 batch로 미룰 수 없다. SES 클라이언트는 첫 발송 때 만든다(발송이 없으면 SDK가 메모리에 안 오른다). 회수 알림 발송은 batch(`notify-recalls`) 그대로다
 - 여러 제공자로 가입한 같은 사람의 계정은 MVP에서 자동 병합하지 않는다.
 - 카카오 연결 해제 웹훅·네이버 연결끊기 알림을 받으면 해당 소셜 계정과 회원 정보를 삭제한다(멱등). 공개 HTTPS 주소가 필요하므로 배포 후 등록.
   - 주소(2026-12-07): 카카오 `POST /api/auth/unlink/kakao`(콘솔에서도 POST로 등록. CloudFront `/api/*`는 GET의 `Authorization`을 원본에 넘기지 않는다. 헤더 `KakaoAK {어드민 키}`와 `app_id`를 확인, 처리 결과와 상관없이 200), 네이버 `POST /api/auth/unlink/naver`(개발 가이드 4.4: md5(client secret) 키로 HMAC-SHA256 서명 확인 → AES-128-CBC 복호화, `timestamp` 앞뒤 5분, 성공 204·검증 실패 403). 로그인·CSRF 없이 열고 Nginx IP 제한에서 뺀다. 콘솔 등록 주소는 `https://kuromi.click/api/auth/unlink/{kakao|naver}`

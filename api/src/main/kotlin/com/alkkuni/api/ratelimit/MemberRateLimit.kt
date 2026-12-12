@@ -48,6 +48,8 @@ class MemberRateLimitConfig(
     // 새 회원 쓰기 API는 여기 한 줄 + application.yaml limits에 한도 하나를 더한다. 버킷은 이름(API 묶음)마다 따로다.
     override fun addInterceptors(registry: InterceptorRegistry) {
         registry.addInterceptor(interceptor("drawer-write")).addPathPatterns("/api/drawer/items/**")
+        // 확인 메일 발송은 서비스가 DB 기준으로 따로 막는다(1분 1통·하루 5통, EmailVerificationService)
+        registry.addInterceptor(interceptor("alert-setting")).addPathPatterns("/api/me/email", "/api/me/recall-alert")
     }
 
     private fun interceptor(name: String) = MemberRateLimitInterceptor(

@@ -59,8 +59,10 @@ data class MeResponse(
     val id: Long,
     val nickname: String?,
     val email: String?,
-    // false면 회수 알림을 받을 주소가 아직 없다는 뜻이다(직접 입력·확인은 4단계)
+    // false면 회수 알림을 받을 주소가 아직 없다는 뜻이다. 직접 입력은 PUT /api/me/email → 확인 메일 링크
     val emailVerified: Boolean,
+    // 회수 알림 받기(PUT /api/me/recall-alert). 꺼져 있거나 emailVerified가 false면 메일이 가지 않는다
+    val recallAlertEnabled: Boolean,
     val role: MemberRole,
     // 가입한 제공자. 제공자마다 따로 가입돼 다른 제공자로 들어오면 서랍이 비어 보이므로, 화면이 "카카오 로그인"처럼 알려 준다.
     // 회원당 제공자 계정이 하나라 지금은 로그인한 제공자와 같다. 계정 연결을 넣으면 세션의 registrationId로 바꾼다(PR #82 리뷰).
@@ -68,4 +70,4 @@ data class MeResponse(
     val provider: AuthProvider?,
 )
 
-private fun Member.toMeResponse(provider: AuthProvider?) = MeResponse(id!!, nickname, email, emailVerified, role, provider)
+private fun Member.toMeResponse(provider: AuthProvider?) = MeResponse(id!!, nickname, email, emailVerified, recallAlertEnabled, role, provider)

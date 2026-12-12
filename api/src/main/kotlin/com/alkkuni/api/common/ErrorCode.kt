@@ -18,6 +18,10 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     DRAWER_FULL(HttpStatus.CONFLICT, "서랍이 가득 찼습니다. 다른 제품을 빼고 담아 주세요."),
     // 회원 단위 호출 제한(MemberRateLimit). 응답에 Retry-After(초)가 붙는다
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요."),
+    // 확인 메일은 회원마다 1분에 한 통, 하루 5통까지(EmailVerificationService)
+    EMAIL_SEND_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "확인 메일은 1분에 한 번, 하루 5번까지 보낼 수 있습니다. 잠시 후 다시 시도해 주세요."),
+    // 확인 링크가 만료됐거나(24시간), 새 메일을 받아 이전 링크가 무효가 됐거나, 이미 쓴 링크
+    EMAIL_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "확인 링크가 만료되었거나 올바르지 않습니다. 이메일을 다시 입력해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     ;
 

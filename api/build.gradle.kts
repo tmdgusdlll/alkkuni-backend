@@ -25,6 +25,13 @@ dependencies {
     // 회원 단위 호출 제한(MemberRateLimit). 버킷은 메모리, 오래 안 쓴 버킷은 Caffeine이 비운다(버전은 Spring Boot 관리)
     implementation("com.bucket4j:bucket4j_jdk17-core:8.23.0")
     implementation("com.github.ben-manes.caffeine:caffeine")
+    // 회수 알림 이메일 확인 메일(SesEmailSender). batch와 같은 SDK 버전·HTTP 클라이언트(url-connection, Netty·Apache 빼기)
+    implementation(platform("software.amazon.awssdk:bom:2.59.1"))
+    implementation("software.amazon.awssdk:sesv2") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+    }
+    implementation("software.amazon.awssdk:url-connection-client")
     runtimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")

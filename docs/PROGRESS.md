@@ -169,12 +169,20 @@
     - [ ] D 백엔드(`feat/member-rate-limit`, 2026-12-07, PR #83, 머지·LOG_ONLY로 배포 끝. 운영 로그 확인 뒤 ENFORCE 전환이 남음): 로그인한 회원 id 기준 메모리 버킷(Bucket4j + Caffeine `expireAfterAccess`), 대상은 서랍 쓰기(`PUT`·`DELETE /api/drawer/items/**`). GET·비로그인은 세지 않는다(Nginx가 IP 단위로 이미 센다). 인증 뒤의 `HandlerInterceptor`라 `SecurityConfig`는 안 고쳤다. 한도 `alkkuni.rate-limit.limits.drawer-write` 기본 1분 30번(서랍 20개를 1분 안에 다 채우고 몇 개 바꿔도 남는 값). `alkkuni.rate-limit.mode=LOG_ONLY`로 시작해 넘쳐도 통과시키고 warn `회원 호출 한도 초과`만 남긴다. 운영 로그에서 정상 사용자가 안 걸리는 걸 본 뒤 `ENFORCE`(429 `TOO_MANY_REQUESTS` + `Retry-After`)로 바꾸고 체크한다. 새 회원 쓰기 API(탈퇴·알림 설정·이메일 발송)는 `MemberRateLimitConfig`에 경로 한 줄 + 한도 설정 하나로 붙인다 PR #83 리뷰(Important 0·Nit 3 모두 고침): 한도 초과 warn을 회원마다 period에 한 번만(LOG_ONLY에서 두드리는 회원 하나가 로그를 쌓지 않게), 잘못된 한도 값(capacity 0·period 0)은 첫 요청 500 대신 기동 때 실패, "조회는 세지 않는다" 테스트가 패턴 밖 경로라 아무것도 확인하지 못해 인터셉터 단위 테스트로 옮김
 - [ ] **4단계: 회수 알림** ‖ 관리자·검수 API
   - 회수 매칭·알림(PLANNING.md "회수 매칭·알림", ADR-007 수정). PR 순서 ① 매칭 → ② 알림 이메일 → ③ `notification`·`notify-recalls` → ④ 관리자 검수
-    - [ ] ① 매칭(`feat/recall-match`, 2026-12-12, PR #91): V28(`recall.product_id`·`match_status`·`matched_at`, `recall_match_candidate`), `RecallMatcher`(번호 일치 + 건강기능식품만 자동, 아니면 제품명 `similarity` 0.4 이상 상위 5개 후보, 제조사 유사도는 순위 가점 0.1배만), 회수 수집 끝에 매칭 + `alkkuni.job=match-recalls`(수동, 같은 I0490 잠금), 상세 회수 이력은 `recall.product_id`로 찾는다
+    - [x] ① 매칭(`feat/recall-match`, 2026-12-12, PR #91): V28(`recall.product_id`·`match_status`·`matched_at`, `recall_match_candidate`), `RecallMatcher`(번호 일치 + 건강기능식품만 자동, 아니면 제품명 `similarity` 0.4 이상 상위 5개 후보, 제조사 유사도는 순위 가점 0.1배만), 회수 수집 끝에 매칭 + `alkkuni.job=match-recalls`(수동, 같은 I0490 잠금), 상세 회수 이력은 `recall.product_id`로 찾는다
       - V28이 지금 번호로 연결되는 회수를 배포 때 바로 연결한다(상세 조회 전환 뒤 첫 수집까지 이력이 비지 않게). 검수 대기 후보는 다음 새벽 수집이나 배포 뒤 `run-job.sh match-recalls`로 생긴다
       - 로컬 실데이터(건강기능식품 회수 30건): 자동 12(V28), 검수 대기 18·후보 없음 0, 후보 76개(0.400~1.000, 0.5 이상 61개). 다시 돌려도 76개 그대로. 8081 상세 API에 연결된 회수가 나오는 것 확인
       - 리뷰(서브에이전트, Important 0·Nit 2 모두 고침): 거절한 후보가 상위 5개 자리를 계속 차지해 6위 이하 진짜 짝이 영영 안 올라오던 것(후보 쿼리에서 REJECTED 제외, PENDING은 빼지 않아 실행마다 늘지 않음), 검수 대기였던 회수가 번호로 자동 연결될 때 남은 PENDING 후보가 검수 목록에 떠서 수락하면 자동 연결을 덮을 수 있던 것(자동 연결 때 지움)
       - PR #91 `/code-review`(Important 1·Nit 1 모두 고침): `matched_at`에 작업 시작 시각(수집은 페이지를 받기 전)이 들어가, 그 뒤 커밋 전까지 서랍에 담은 회원이 메일(`created_at <= matched_at`)과 화면 경고를 모두 놓칠 수 있던 것 → 매칭을 마친 뒤 시계를 읽어 찍는다(남는 틈은 커밋까지 수 ms). CLAUDE.md·REVIEW.md의 "Outbox를 매칭과 같은 트랜잭션에" 규칙을 ADR-007 수정에 맞게 고쳤다(그대로면 PR ③이 매번 Important로 걸린다)
       - 남는 한계: 자동 연결된 회수의 신고번호를 식약처가 나중에 고쳐도 다시 맞추지 않는다(연결된 건은 다시 보지 않음). 검수 API(④)에서 연결 해제를 둘 때 같이 본다
+      - 운영(2026-12-12 머지·배포 뒤 `run-job.sh match-recalls`): 건강기능식품 회수 34건 = 자동 연결 16(V28)·검수 대기 18·후보 없음 0, 후보 76개(0.400~1.000), `job_run` SUCCEEDED. 검수 대기 18건은 ④(검수 API)까지 알림 대상이 아니다(사용자 결정: SQL로 손으로 확정하면 감사 로그가 없다)
+    - [ ] ② 알림 이메일(`feat/recall-email`, 2026-12-12): 직접 입력 `PUT /api/me/email` → 확인 메일(SES) → 링크 `POST /api/email/verify`(로그인·CSRF 없음, 토큰이 비밀), 알림 끄기 `PUT /api/me/recall-alert`, `GET /api/me`에 `recallAlertEnabled`. V29(`member.email_from_user`·`recall_alert_enabled`, `email_verification`)
+      - 확인 메일은 api가 SES로 보낸다(`SesEmailSender`, SDK 클라이언트는 첫 발송 때 만든다). 회수 알림 발송은 그대로 batch(③). 사용자가 입력하는 순간 보내야 해서 batch로 미룰 수 없다
+      - 토큰: 256비트 난수, DB에는 SHA-256만, 24시간, 새 메일을 받으면 이전 링크 무효, 한 번 쓰면 끝. 발송 한도: 회원마다 1분 1통·하루(KST) 5통(DB 기준, 회원 호출 제한이 아직 LOG_ONLY라서). 발송이 실패하면 횟수·토큰도 되돌린다
+      - 확인한 주소는 다음 로그인 때 제공자 이메일로 덮지 않는다(`email_from_user`). 알림은 기본 켬(회수 안전 정보라 광고가 아니다)
+      - (배포 전, 직접) EC2 역할 `alkkuni-ec2`에 `ses:SendEmail`(자격 증명 `kuromi.click`) 추가(`docs/guide/aws-setup.md`). 없으면 이메일 입력이 500이다
+      - (직접) SES 반송·불만 → SNS 주제 `ses-bounce-complaint` → 운영자 이메일, 계정 억제 목록 확인(`docs/guide/deploy-prep.md` 2절). 억제 목록에 오른 주소는 SES가 보내지 않는다. 반송 주소를 회원 쪽에서 무효로 만드는 웹훅은 반송이 실제로 생기면 붙인다(deploy-prep 결정 그대로)
+      - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST)
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
@@ -300,6 +308,12 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-12 (4단계 ② 알림 이메일, `feat/recall-email`)
+- 확인 메일을 api에서 보낸다. PLANNING이 api에 AWS SDK를 두지 않으려 한 것은 매일 도는 발송 스케줄러 얘기였고(메모리), 확인 메일은 사용자가 입력하는 순간 가야 해서 batch로 미룰 수 없다. 대신 SES 클라이언트를 첫 발송 때 만들어 발송이 없으면 SDK가 메모리에 오르지 않게 했다. SMTP(starter-mail)는 IAM 사용자 SMTP 비밀번호가 필요해 인스턴스 역할로 키 없이 보내는 지금 방식을 깨므로 쓰지 않았다
+- 확인 링크는 로그인 없이 연다. 메일 앱이 연 브라우저엔 로그인·XSRF 쿠키가 없을 수 있다. 남의 토큰으로 확인하게 만들어도 바뀌는 건 토큰 주인의 계정뿐이라 CSRF 보호가 지킬 게 없다
+- 발송 한도는 DB로 센다. 회원 호출 제한(Bucket4j)은 LOG_ONLY라 막지 않고, 메모리 버킷은 재시작하면 비워진다. 확인 메일은 남의 주소로 쏟아부으면 SES 평판(반송·불만률)이 바로 깎여 막아야 한다
+- `alkkuni.mail.type`에 기본값을 두지 않았다. 운영에서 설정이 빠지면 로그 발송기(본문에 토큰)로 조용히 새지 않고 기동이 실패한다
 
 ### 2026-12-09 (배치 결과 지표·표, `feat/job-run-metrics`)
 
