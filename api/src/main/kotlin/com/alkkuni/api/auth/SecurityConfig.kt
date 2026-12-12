@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver
@@ -33,6 +34,7 @@ import tools.jackson.databind.json.JsonMapper
  * API 응답이 JSON이라 로그인 화면으로 리다이렉트하지 않고 401·403을 ApiResponse 형식으로 준다.
  */
 @Configuration
+@EnableMethodSecurity
 class SecurityConfig(
     private val memberOAuth2UserService: MemberOAuth2UserService,
     private val loginSessionPolicy: LoginSessionPolicy,
@@ -45,15 +47,17 @@ class SecurityConfig(
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         http
             .authorizeHttpRequests {
-                it.requestMatchers("/api/me", "/api/me/**", "/api/drawer", "/api/drawer/**").authenticated()
+                // 관리자 API. 서비스에도 @PreAuthorize를 건다(PLANNING.md "관리자 운영 도구" 권한)
+                it.requestMatchers("/api/admin/**").hasRole("ADMIN")
+                    .requestMatchers("/api/me", "/api/me/**", "/api/drawer", "/api/drawer/**").authenticated()
                     .anyRequest().permitAll()
             }
             .oauth2Login { login ->
                 login.authorizationEndpoint { it.authorizationRequestResolver(rememberChoiceResolver()) }
                 login.userInfoEndpoint { it.userService(memberOAuth2UserService) }
                 // 세션 수명(로그인 유지 여부)을 정한 뒤 로그인 시작 때 받은 화면(없으면 메인)으로 보낸다(LoginRedirect)
-                login.successHandler { request, response, _ ->
-                    loginSessionPolicy.applyOnLogin(request)
+                login.successHandler { request, response, authentication ->
+                    loginSessionPolicy.applyOnLogin(request, admin = authentication.authorities.any { it.authority == "ROLE_ADMIN" })
                     response.sendRedirect(LoginRedirect.successUrl(frontUrl, request))
                 }
                 // 실패 이유(예외 메시지)는 화면에 내보내지 않는다. 제공자 응답이나 사용자 ID가 들어 있을 수 있다.

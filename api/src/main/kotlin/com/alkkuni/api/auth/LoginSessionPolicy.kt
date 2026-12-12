@@ -21,6 +21,7 @@ import java.time.Duration
  * 로그인 세션 수명(2026-12-06 정함, ADR-011 보강).
  * - 기본: 3시간 동안 요청이 없으면 끝, 로그인 뒤 최대 1일. 쿠키는 브라우저를 닫으면 사라진다.
  * - 로그인 유지(로그인 시작 때 ?remember=true): 로그인 뒤 7일. 그 안에서는 쉬어도 유지되고 쿠키도 7일 남는다.
+ * - 관리자(ROLE_ADMIN, 2026-12-12): 30분 동안 요청이 없으면 끝, 최대 1일. 로그인 유지를 골라도 무시한다(PLANNING.md "관리자 운영 도구").
  * - 로그인을 시작만 하고 끝내지 않은 세션: 30분(server.servlet.session.timeout) 뒤 지워진다.
  * 무활동 만료는 Spring Session이 하고(maxInactiveInterval), 최대 수명은 Spring Session에 없어 LoginExpiryFilter가 본다.
  * "활동"은 세션 쿠키를 실은 api 요청이다. 화면은 Next 서버가 쿠키 없이 api를 부르므로, 브라우저의 /api/me·서랍 호출이 활동이 된다.
@@ -35,11 +36,17 @@ class LoginSessionPolicy(private val clock: Clock) {
     }
 
     // 로그인 성공 직후, 리다이렉트 응답이 나가기 전에 부른다. 세션 ID는 이미 바뀐 뒤라(세션 고정 방지) 새 쿠키가 이 응답에 실린다.
-    fun applyOnLogin(request: HttpServletRequest) {
+    // 관리자는 로그인 유지를 고를 수 없고 무활동 시간이 짧다. 관리자 계정이 열린 채 남는 시간을 줄인다
+    fun applyOnLogin(request: HttpServletRequest, admin: Boolean = false) {
         val session = request.getSession(true)
-        val remember = session.getAttribute(REMEMBER_CHOICE) == true
+        val remember = !admin && session.getAttribute(REMEMBER_CHOICE) == true
         session.removeAttribute(REMEMBER_CHOICE)
-        session.maxInactiveInterval = (if (remember) REMEMBER_LIFETIME else IDLE_TIMEOUT).toSeconds().toInt()
+        val idle = when {
+            admin -> ADMIN_IDLE_TIMEOUT
+            remember -> REMEMBER_LIFETIME
+            else -> IDLE_TIMEOUT
+        }
+        session.maxInactiveInterval = idle.toSeconds().toInt()
         session.setAttribute(EXPIRES_AT, clock.millis() + (if (remember) REMEMBER_LIFETIME else MAX_LIFETIME).toMillis())
         if (remember) {
             session.setAttribute(REMEMBERED, true)
@@ -61,6 +68,7 @@ class LoginSessionPolicy(private val clock: Clock) {
         const val EXPIRES_AT = "alkkuni.login.expiresAt"
 
         val IDLE_TIMEOUT: Duration = Duration.ofHours(3)
+        val ADMIN_IDLE_TIMEOUT: Duration = Duration.ofMinutes(30)
         val MAX_LIFETIME: Duration = Duration.ofDays(1)
         val REMEMBER_LIFETIME: Duration = Duration.ofDays(7)
     }
