@@ -162,6 +162,22 @@ class AdminRecallApiTest(
     }
 
     @Test
+    fun `연결 해제하면 보내지 못한 알림은 지워 다시 연결할 때 새로 보내고 보낸 알림은 남긴다`() {
+        // 알림은 (회원, 회수) 유니크라, FAILED가 남으면 맞는 제품에 다시 연결해도 그 회원에게 새 알림이 생기지 않는다(PR #95 리뷰)
+        val linked = product("메타그린")
+        val recall = recall("메타그린")
+        jdbc.update("UPDATE recall SET product_id = ?, match_status = 'AUTO_MATCHED', matched_at = now() WHERE id = ?", linked, recall)
+        val failedMember = loginService.login(SocialProfile(AuthProvider.KAKAO, "failed", null, false, null)).id!!
+        val sentMember = loginService.login(SocialProfile(AuthProvider.KAKAO, "sent", null, false, null)).id!!
+        jdbc.update("INSERT INTO notification (member_id, recall_id, status, attempts, created_at) VALUES (?, ?, 'FAILED', 3, now())", failedMember, recall)
+        jdbc.update("INSERT INTO notification (member_id, recall_id, status, attempts, created_at, sent_at) VALUES (?, ?, 'SENT', 1, now(), now())", sentMember, recall)
+
+        unlink(recall).andExpect { status { isNoContent() } }
+
+        assertEquals(listOf("SENT"), jdbc.queryForList("SELECT status FROM notification WHERE recall_id = ?", String::class.java, recall))
+    }
+
+    @Test
     fun `이미 처리된 후보를 다시 수락하면 409이고 감사 로그가 늘지 않는다`() {
         val candidate = candidate(recall("멀티비타민"), product("멀티비타민"))
         accept(candidate).andExpect { status { isNoContent() } }

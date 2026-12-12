@@ -9,6 +9,9 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.support.TransactionTemplate
+import com.alkkuni.core.recall.repository.RecallRepository
+import kotlin.concurrent.thread
 import org.springframework.test.context.ActiveProfiles
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -34,6 +37,8 @@ import kotlin.test.assertTrue
 class RecallMatcherTest(
     @Autowired private val matcher: RecallMatcher,
     @Autowired private val jdbc: JdbcTemplate,
+    @Autowired private val recallRepository: RecallRepository,
+    @Autowired private val tx: TransactionTemplate,
 ) {
     companion object {
         @Container
@@ -283,6 +288,26 @@ class RecallMatcherTest(
         assertEquals(Match(null, "NO_MATCH", null), matchOf(recall))
         assertEquals(listOf(Candidate(rejected, "1.000", "REJECTED")), candidates(recall))
         assertEquals(0, result.autoMatched)
+    }
+
+    @Test
+    fun `수집이 회수를 읽은 사이 관리자가 확정해도 수집 저장이 연결을 덮어쓰지 않는다`() {
+        // 04:30 수집(RecallSnapshotApplier)은 회수를 잠그지 않고 읽어 매일 seen()으로 고친다(PR #95 리뷰).
+        // 모든 칼럼을 UPDATE하면 그사이 관리자가 확정한 product_id·match_status·matched_at을 옛 값으로 되돌린다
+        val confirmed = product("1", "멀티비타민 올인원")
+        val recall = recall(null, "멀티비타민 올인원")
+        jdbc.update("UPDATE recall SET match_status = 'PENDING_REVIEW' WHERE id = ?", recall)
+
+        tx.executeWithoutResult {
+            val loaded = recallRepository.findById(recall).orElseThrow()
+            // 다른 연결(관리자 수락)이 먼저 커밋한다
+            thread {
+                jdbc.update("UPDATE recall SET product_id = ?, match_status = 'CONFIRMED', matched_at = ? WHERE id = ?", confirmed, at, recall)
+            }.join()
+            loaded.seen(null, "멀티비타민 올인원", null, HEALTH, null, null, null, null, at.plusHours(1))
+        }
+
+        assertEquals(Match(confirmed, "CONFIRMED", at), matchOf(recall))
     }
 
     data class Match(val productId: Long?, val status: String?, val matchedAt: LocalDateTime?)

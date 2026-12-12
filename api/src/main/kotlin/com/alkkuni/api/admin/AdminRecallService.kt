@@ -134,6 +134,10 @@ class AdminRecallService(
             """.trimIndent(),
             recallId, productId, LocalDateTime.now(clock),
         )
+        // 보내지 못한 알림(FAILED)을 지운다. 알림은 (회원, 회수) 유니크라 남겨 두면 맞는 제품에 다시 연결해도 그 회원에게 새 알림이 생기지 않는다.
+        // 보낸 알림(SENT)은 남긴다. 그 회원은 이 회수 메일을 이미 받았고, 같은 회수를 두 번 보내지 않는다(PR #95 리뷰).
+        // PENDING은 발송 batch가 보내기 직전 조건을 다시 보고 지운다
+        jdbc.update("DELETE FROM notification WHERE recall_id = ? AND status = 'FAILED'", recallId)
         recall.unlink(hasPendingCandidates(recallId))
 
         auditLogger.record(adminId, UNLINK, recallId, before, recall.snapshot())

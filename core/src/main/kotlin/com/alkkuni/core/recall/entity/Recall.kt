@@ -10,9 +10,13 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.DynamicUpdate
 import java.time.LocalDateTime
 
+// 바뀐 칼럼만 UPDATE한다. 04:30 수집은 회수를 잠그지 않고 읽어 매일 seen()으로 고치는데, 모든 칼럼을 쓰면
+// 그사이 관리자가 확정·해제한 product_id·match_status·matched_at을 옛 값으로 되돌린다(PR #95 리뷰). 수집은 매칭 칼럼을 바꾸지 않는다
 @Entity
+@DynamicUpdate
 @Table(name = "recall")
 class Recall(
     @Column(nullable = false, unique = true)
