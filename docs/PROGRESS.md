@@ -183,7 +183,8 @@
       - (배포 전, 직접) EC2 역할 `alkkuni-ec2`에 `ses:SendEmail`(자격 증명 `kuromi.click`) 추가(`docs/guide/aws-setup.md`). 없으면 이메일 입력이 500이다
       - (직접) SES 반송·불만 → SNS 주제 `ses-bounce-complaint` → 운영자 이메일, 계정 억제 목록 확인(`docs/guide/deploy-prep.md` 2절). 억제 목록에 오른 주소는 SES가 보내지 않는다. 반송 주소를 회원 쪽에서 무효로 만드는 웹훅은 반송이 실제로 생기면 붙인다(deploy-prep 결정 그대로)
       - PR #92 `/code-review`(Important 3 모두 고침): 제공자 주소를 그대로 입력하면 204만 주고 "회원이 고른 주소" 표시를 안 해, 동의 철회 뒤 로그인하면 주소가 지워져 알림이 빠질 수 있던 것 → 그 경우도 `email_from_user`로 표시. 로그 발송기가 주소·본문(토큰)을 info로 남기던 것 → 제목만, 본문은 DEBUG. SES 오류 메시지(받는 주소가 들어갈 수 있음)가 500 처리 error 로그에 그대로 찍히던 것 → 오류 종류·SES 코드만 담은 `EmailSendException`으로 바꾸고 원인 예외는 붙이지 않는다
-      - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST)
+      - PR #92 `/security-review`: 확신도 높은 취약점 0건. 본 것: 확인 링크 CSRF 예외(토큰 행의 회원만 바뀌어 세션 회원을 쓰지 않음), 토큰 1회용·만료·해시 저장, 메일 헤더 주입(주소는 `@Email` 검증 뒤 SES 구조화 필드로만), `member.email`을 로그인·권한에 안 씀, 로그의 주소·토큰
+      - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST). 토큰이 URL 쿼리에 있어 그 화면은 `Referrer-Policy: no-referrer`(또는 토큰을 읽은 뒤 주소에서 지우기)로 외부 요청에 새지 않게 한다(보안 리뷰 참고 사항)
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
