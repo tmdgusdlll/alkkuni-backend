@@ -185,6 +185,7 @@
       - PR #92 `/code-review`(Important 3 모두 고침): 제공자 주소를 그대로 입력하면 204만 주고 "회원이 고른 주소" 표시를 안 해, 동의 철회 뒤 로그인하면 주소가 지워져 알림이 빠질 수 있던 것 → 그 경우도 `email_from_user`로 표시. 로그 발송기가 주소·본문(토큰)을 info로 남기던 것 → 제목만, 본문은 DEBUG. SES 오류 메시지(받는 주소가 들어갈 수 있음)가 500 처리 error 로그에 그대로 찍히던 것 → 오류 종류·SES 코드만 담은 `EmailSendException`으로 바꾸고 원인 예외는 붙이지 않는다
       - PR #92 `/security-review`: 확신도 높은 취약점 0건. 본 것: 확인 링크 CSRF 예외(토큰 행의 회원만 바뀌어 세션 회원을 쓰지 않음), 토큰 1회용·만료·해시 저장, 메일 헤더 주입(주소는 `@Email` 검증 뒤 SES 구조화 필드로만), `member.email`을 로그인·권한에 안 씀, 로그의 주소·토큰
       - 처음 한 번 확정(`feat/alert-email-confirm`, 2026-12-12): 운영 테스트에서 "로그인하면 알림 이메일이 이미 들어가 있다"는 지적 → 제공자 주소는 "이 주소로 받기"(같은 주소로 `PUT /api/me/email`, 204)를 눌러야 알림 주소가 된다. `GET /api/me`에 `alertEmailConfirmed`(= `email_verified AND email_from_user`). ③ 대상 조건은 `email_verified AND email_from_user AND recall_alert_enabled`(PLANNING "인증", ADR-007 수정 2). 프론트는 상세 첫 담기 모달·내 서랍 배너·알림 설정 "확인 전" 카드
+        - PR #93 `/code-review`(Important 1 고침): 제공자 주소에 대문자가 섞여 있으면 같은 주소 비교가 실패해 "이 주소로 받기"가 확인 메일(202)로 빠지고 확정되지 않던 것 → 대소문자 무시 비교(확정하면 소문자로 저장)
       - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST). 토큰이 URL 쿼리에 있어 그 화면은 `Referrer-Policy: no-referrer`(또는 토큰을 읽은 뒤 주소에서 지우기)로 외부 요청에 새지 않게 한다(보안 리뷰 참고 사항)
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
