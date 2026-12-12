@@ -44,7 +44,8 @@ class Member(
     @Column(nullable = false)
     val createdAt: LocalDateTime = createdAt
 
-    // true면 회원이 직접 입력하고 확인 메일로 확인한 주소다
+    // true면 회원이 알림 받을 곳으로 고른 주소다: 직접 입력해 확인 메일로 확인했거나, 제공자 주소를 "이 주소로 받기"로 확정했다.
+    // 회수 알림은 emailVerified와 이 값이 모두 true일 때만 보낸다(ADR-007 수정, 12-12)
     @Column(nullable = false)
     var emailFromUser: Boolean = false
         protected set
