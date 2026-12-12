@@ -27,3 +27,9 @@ alkkuni:
     bucket: ${RAW_STORE_BUCKET:}
     # 받은 응답 원본을 저장하는 디렉터리. bootRun은 레포 루트에서 돌아 루트의 data/raw가 된다.
     dir: ${RAW_STORE_DIR:data/raw}
+  # 회수 알림 메일(MailSender, notify-recalls). type은 기본값이 없어 프로필마다 꼭 적는다: local·test는 log(보내지 않고 로그), prod는 ses
+  mail:
+    # SES에서 인증한 도메인의 발신 주소(api와 같다)
+    from: notifications@kuromi.click
+  # 메일 속 링크(제품 상세·알림 끄기)의 앞부분. 끝에 /를 붙인다
+  front-url: https://kuromi.click/

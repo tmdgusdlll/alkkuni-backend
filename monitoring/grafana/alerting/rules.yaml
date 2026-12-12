@@ -180,7 +180,8 @@ groups:
     folder: alkkuni
     interval: 1m
     rules:
-      # 매일 작업(incremental·recall 04:00·04:30, backup 05:30 KST)이 26시간째 성공이 없다. 실패·미실행(cron 누락)을 함께 잡는다.
+      # 매일 작업(incremental·recall 04:00·04:30, backup 05:30, notify-recalls 09:00 KST)이 26시간째 성공이 없다. 실패·미실행(cron 누락)을 함께 잡는다.
+      # notify-recalls는 일시 오류만 있어도 실패로 남는다(다음 날 다시 보냄). 손으로 다시 돌리면 그 알림의 시도 횟수(3번째 FAILED)도 오른다.
       # 지표의 job 라벨은 수집 라벨(job)과 겹쳐 Prometheus에서 exported_job이 된다.
       # 매달 도는 production은 기준이 달라 넣지 않았다.
       - uid: job-stale
@@ -201,18 +202,19 @@ groups:
             model:
               refId: A
               instant: true
-              expr: '(time() - max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"})) / 3600'
+              expr: '(time() - max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|notify-recalls|backup"})) / 3600'
           - refId: B
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: prometheus
             # finished_at이 마이크로초라 floor로 초 단위로 맞춘다(소수점이 있으면 밀리초가 찍혀 아래 치환이 안 맞는다, PR #87 리뷰).
             # 템플릿에 시간대 함수가 없어 9시간을 더해 KST로 만들고 표시에서 "+0000 UTC"를 KST로 바꾼다. 성공이 없는(0) 작업은 빠져 "한 번도" 문장이 된다.
-            model: {refId: B, instant: true, expr: 'floor(max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|backup"} > 0)) + 9 * 3600'}
+            model: {refId: B, instant: true, expr: 'floor(max by (exported_job) (alkkuni_job_last_success_seconds{exported_job=~"incremental|recall|notify-recalls|backup"} > 0)) + 9 * 3600'}
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [26]}}]}
 
       # job_run에 한 줄도 없는 작업은 위 시계열 자체가 없어 못 잡는다. absent()가 빠진 작업 이름을 라벨로 돌려준다.
+      # notify-recalls는 운영 첫 실행(job_run 기록) 뒤에 넣는다. 먼저 넣으면 배포부터 첫 09:00 실행까지 계속 울린다.
       # api가 죽어 지표가 통째로 없을 때는 api 다운이 잡으므로 api가 떠 있을 때만 본다.
       - uid: job-missing
         title: 작업 기록 없음
