@@ -30,6 +30,69 @@ class AdminRecallService(
     private val auditLogger: AdminAuditLogger,
     private val clock: Clock,
 ) {
+    // ponytail: 페이지 없이 전부 준다. 건강기능식품 회수 수십 건 기준, 수백 건이 되면 페이지를 둔다
+    @Transactional(readOnly = true)
+    fun list(filter: AdminRecallFilter): AdminRecallListResponse {
+        val statuses = when (filter) {
+            AdminRecallFilter.PENDING_REVIEW -> listOf(RecallMatchStatus.PENDING_REVIEW)
+            AdminRecallFilter.NO_MATCH -> listOf(RecallMatchStatus.NO_MATCH)
+            AdminRecallFilter.LINKED -> listOf(RecallMatchStatus.AUTO_MATCHED, RecallMatchStatus.CONFIRMED)
+        }.map { it.name }.toTypedArray()
+
+        val recalls = jdbc.query(
+            """
+            SELECT r.id, r.product_name, r.manufacturer, r.report_no, r.reason, r.expiry_text, r.registered_at, r.grade,
+                   r.list_status, r.match_status, r.matched_at,
+                   p.id AS p_id, p.name AS p_name, p.manufacturer AS p_manufacturer, p.report_no AS p_report_no
+            FROM recall r
+            LEFT JOIN product p ON p.id = r.product_id
+            WHERE r.product_type = ? AND r.match_status = ANY (?)
+            ORDER BY r.registered_at DESC NULLS LAST, r.id DESC
+            """.trimIndent(),
+            { rs, _ ->
+                AdminRecallItem(
+                    id = rs.getLong("id"),
+                    productName = rs.getString("product_name"),
+                    manufacturer = rs.getString("manufacturer"),
+                    reportNo = rs.getString("report_no"),
+                    reason = rs.getString("reason"),
+                    expiryText = rs.getString("expiry_text"),
+                    registeredAt = rs.getObject("registered_at", LocalDateTime::class.java),
+                    grade = rs.getString("grade"),
+                    listStatus = rs.getString("list_status"),
+                    matchStatus = rs.getString("match_status"),
+                    matchedAt = rs.getObject("matched_at", LocalDateTime::class.java),
+                    linkedProduct = (rs.getObject("p_id") as Long?)?.let {
+                        AdminProductRef(it, rs.getString("p_name"), rs.getString("p_manufacturer"), rs.getString("p_report_no"))
+                    },
+                    candidates = emptyList(),
+                )
+            },
+            Recall.HEALTH_FUNCTIONAL_FOOD, statuses,
+        )
+        if (recalls.isEmpty()) return AdminRecallListResponse(recalls)
+
+        val candidates = jdbc.query(
+            """
+            SELECT c.id, c.recall_id, c.score, p.id AS p_id, p.name, p.manufacturer, p.report_no
+            FROM recall_match_candidate c
+            JOIN product p ON p.id = c.product_id
+            WHERE c.recall_id = ANY (?) AND c.status = 'PENDING'
+            ORDER BY c.score DESC, c.id
+            """.trimIndent(),
+            { rs, _ ->
+                rs.getLong("recall_id") to AdminCandidate(
+                    rs.getLong("id"),
+                    rs.getBigDecimal("score"),
+                    AdminProductRef(rs.getLong("p_id"), rs.getString("name"), rs.getString("manufacturer"), rs.getString("report_no")),
+                )
+            },
+            recalls.map { it.id }.toTypedArray(),
+        ).groupBy({ it.first }, { it.second })
+
+        return AdminRecallListResponse(recalls.map { it.copy(candidates = candidates[it.id].orEmpty()) })
+    }
+
     @Transactional
     fun accept(adminId: Long, candidateId: Long) {
         val (recall, candidate) = lockCandidate(candidateId)

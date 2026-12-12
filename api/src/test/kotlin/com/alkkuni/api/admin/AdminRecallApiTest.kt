@@ -18,6 +18,7 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -181,6 +182,62 @@ class AdminRecallApiTest(
         }
     }
 
+    @Test
+    fun `검수 대기 목록은 대기 후보를 유사도 순으로 붙여 캐시 없이 준다`() {
+        val recall = recall("멀티비타민")
+        val low = product("멀티비타민 A")
+        val high = product("멀티비타민 B")
+        candidate(recall, low, "0.500")
+        candidate(recall, high, "0.900")
+        val rejected = candidate(recall, product("멀티비타민 C"), "0.950")
+        jdbc.update("UPDATE recall_match_candidate SET status = 'REJECTED' WHERE id = ?", rejected)
+        recall("오메가3", status = "NO_MATCH")
+
+        mvc.get("/api/admin/recalls") { with(admin()) }.andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "no-store") }
+            jsonPath("$.data.items.length()") { value(1) }
+            jsonPath("$.data.items[0].id") { value(recall) }
+            jsonPath("$.data.items[0].productName") { value("멀티비타민") }
+            jsonPath("$.data.items[0].matchStatus") { value("PENDING_REVIEW") }
+            jsonPath("$.data.items[0].linkedProduct") { doesNotExist() }
+            jsonPath("$.data.items[0].candidates.length()") { value(2) }
+            jsonPath("$.data.items[0].candidates[0].product.id") { value(high) }
+            jsonPath("$.data.items[0].candidates[0].score") { value(0.9) }
+            jsonPath("$.data.items[0].candidates[1].product.id") { value(low) }
+        }
+    }
+
+    @Test
+    fun `연결됨 목록은 자동·확정 연결을 연결 제품과 함께 준다`() {
+        val auto = recall("메타그린", status = "AUTO_MATCHED")
+        val autoProduct = product("메타그린")
+        jdbc.update("UPDATE recall SET product_id = ?, matched_at = now() WHERE id = ?", autoProduct, auto)
+        val confirmed = recall("멀티비타민")
+        accept(candidate(confirmed, product("멀티비타민"))).andExpect { status { isNoContent() } }
+        recall("오메가3")
+
+        mvc.get("/api/admin/recalls?status=LINKED") { with(admin()) }.andExpect {
+            status { isOk() }
+            jsonPath("$.data.items.length()") { value(2) }
+            jsonPath("$.data.items[?(@.id == $auto)].linkedProduct.id") { value(autoProduct.toInt()) }
+            jsonPath("$.data.items[?(@.id == $confirmed)].matchStatus") { value("CONFIRMED") }
+        }
+    }
+
+    @Test
+    fun `목록도 일반 회원은 403이다`() {
+        mvc.get("/api/admin/recalls") { with(user()) }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `모르는 상태 값은 400이다`() {
+        mvc.get("/api/admin/recalls?status=WHATEVER") { with(admin()) }.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.error.code") { value("INVALID_INPUT") }
+        }
+    }
+
     data class Match(val productId: Long?, val status: String?, val matchedAt: LocalDateTime?)
     data class Audit(val memberId: Long, val action: String, val targetId: Long, val beforeStatus: String?, val afterStatus: String?)
 
@@ -222,12 +279,12 @@ class AdminRecallApiTest(
     )!!
 
     // 검수 대기 회수. 매칭 batch가 남긴 상태를 흉내 낸다
-    private fun recall(productName: String): Long = jdbc.queryForObject(
+    private fun recall(productName: String, status: String = "PENDING_REVIEW"): Long = jdbc.queryForObject(
         """
         INSERT INTO recall (source_seq, report_no, product_name, product_type, list_status, match_status, first_seen_at, last_seen_at)
-        VALUES (?, NULL, ?, ?, 'LISTED', 'PENDING_REVIEW', now(), now()) RETURNING id
+        VALUES (?, NULL, ?, ?, 'LISTED', ?, now(), now()) RETURNING id
         """.trimIndent(),
-        Long::class.java, "S${seq++}", productName, HEALTH,
+        Long::class.java, "S${seq++}", productName, HEALTH, status,
     )!!
 
     private fun candidate(recallId: Long, productId: Long, score: String = "0.800"): Long = jdbc.queryForObject(
