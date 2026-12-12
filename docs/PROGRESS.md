@@ -176,12 +176,13 @@
       - PR #91 `/code-review`(Important 1·Nit 1 모두 고침): `matched_at`에 작업 시작 시각(수집은 페이지를 받기 전)이 들어가, 그 뒤 커밋 전까지 서랍에 담은 회원이 메일(`created_at <= matched_at`)과 화면 경고를 모두 놓칠 수 있던 것 → 매칭을 마친 뒤 시계를 읽어 찍는다(남는 틈은 커밋까지 수 ms). CLAUDE.md·REVIEW.md의 "Outbox를 매칭과 같은 트랜잭션에" 규칙을 ADR-007 수정에 맞게 고쳤다(그대로면 PR ③이 매번 Important로 걸린다)
       - 남는 한계: 자동 연결된 회수의 신고번호를 식약처가 나중에 고쳐도 다시 맞추지 않는다(연결된 건은 다시 보지 않음). 검수 API(④)에서 연결 해제를 둘 때 같이 본다
       - 운영(2026-12-12 머지·배포 뒤 `run-job.sh match-recalls`): 건강기능식품 회수 34건 = 자동 연결 16(V28)·검수 대기 18·후보 없음 0, 후보 76개(0.400~1.000), `job_run` SUCCEEDED. 검수 대기 18건은 ④(검수 API)까지 알림 대상이 아니다(사용자 결정: SQL로 손으로 확정하면 감사 로그가 없다)
-    - [ ] ② 알림 이메일(`feat/recall-email`, 2026-12-12): 직접 입력 `PUT /api/me/email` → 확인 메일(SES) → 링크 `POST /api/email/verify`(로그인·CSRF 없음, 토큰이 비밀), 알림 끄기 `PUT /api/me/recall-alert`, `GET /api/me`에 `recallAlertEnabled`. V29(`member.email_from_user`·`recall_alert_enabled`, `email_verification`)
+    - [ ] ② 알림 이메일(`feat/recall-email`, 2026-12-12, PR #92): 직접 입력 `PUT /api/me/email` → 확인 메일(SES) → 링크 `POST /api/email/verify`(로그인·CSRF 없음, 토큰이 비밀), 알림 끄기 `PUT /api/me/recall-alert`, `GET /api/me`에 `recallAlertEnabled`. V29(`member.email_from_user`·`recall_alert_enabled`, `email_verification`)
       - 확인 메일은 api가 SES로 보낸다(`SesEmailSender`, SDK 클라이언트는 첫 발송 때 만든다). 회수 알림 발송은 그대로 batch(③). 사용자가 입력하는 순간 보내야 해서 batch로 미룰 수 없다
       - 토큰: 256비트 난수, DB에는 SHA-256만, 24시간, 새 메일을 받으면 이전 링크 무효, 한 번 쓰면 끝. 발송 한도: 회원마다 1분 1통·하루(KST) 5통(DB 기준, 회원 호출 제한이 아직 LOG_ONLY라서). 발송이 실패하면 횟수·토큰도 되돌린다
       - 확인한 주소는 다음 로그인 때 제공자 이메일로 덮지 않는다(`email_from_user`). 알림은 기본 켬(회수 안전 정보라 광고가 아니다)
       - (배포 전, 직접) EC2 역할 `alkkuni-ec2`에 `ses:SendEmail`(자격 증명 `kuromi.click`) 추가(`docs/guide/aws-setup.md`). 없으면 이메일 입력이 500이다
       - (직접) SES 반송·불만 → SNS 주제 `ses-bounce-complaint` → 운영자 이메일, 계정 억제 목록 확인(`docs/guide/deploy-prep.md` 2절). 억제 목록에 오른 주소는 SES가 보내지 않는다. 반송 주소를 회원 쪽에서 무효로 만드는 웹훅은 반송이 실제로 생기면 붙인다(deploy-prep 결정 그대로)
+      - PR #92 `/code-review`(Important 3 모두 고침): 제공자 주소를 그대로 입력하면 204만 주고 "회원이 고른 주소" 표시를 안 해, 동의 철회 뒤 로그인하면 주소가 지워져 알림이 빠질 수 있던 것 → 그 경우도 `email_from_user`로 표시. 로그 발송기가 주소·본문(토큰)을 info로 남기던 것 → 제목만, 본문은 DEBUG. SES 오류 메시지(받는 주소가 들어갈 수 있음)가 500 처리 error 로그에 그대로 찍히던 것 → 오류 종류·SES 코드만 담은 `EmailSendException`으로 바꾸고 원인 예외는 붙이지 않는다
       - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST)
   - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)

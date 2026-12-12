@@ -32,14 +32,19 @@ class EmailVerificationService(
     @Value("\${alkkuni.auth.front-url}") private val frontUrl: String,
 ) {
 
-    // 확인 메일을 보낸다. 지금 확인된 주소와 같으면 보내지 않는다(false).
+    // 확인 메일을 보낸다. 지금 확인된 주소와 같으면 보내지 않고(false) 회원이 고른 주소로만 표시한다.
     // 메일을 트랜잭션 안에서 보낸다. 발송이 실패하면 횟수·토큰이 되돌아가 사용자가 바로 다시 시도할 수 있다.
     @Transactional
     fun request(memberId: Long, rawEmail: String): Boolean {
         // 같은 회원의 동시 요청을 줄 세워 1분·하루 한도를 넘지 않게 한다(서랍 담기와 같은 회원 행 잠금)
         val member = memberRepository.findForUpdate(memberId) ?: throw ApiException(ErrorCode.UNAUTHORIZED)
         val email = rawEmail.trim().lowercase()
-        if (member.emailVerified && member.email == email) return false
+        if (member.emailVerified && member.email == email) {
+            // 제공자가 준 주소를 그대로 입력한 경우. 이미 확인된 주소라 메일은 필요 없지만, 회원이 알림 받을 곳으로 골랐으니
+            // 다음 로그인 때 제공자 값(동의 철회로 빈 값 등)으로 덮이지 않게 한다(PR #92 리뷰)
+            if (!member.emailFromUser) member.verifyEmail(email)
+            return false
+        }
 
         val now = LocalDateTime.now(clock)
         val verification = verificationRepository.findById(memberId).orElseGet { EmailVerification(memberId) }

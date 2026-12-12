@@ -138,10 +138,14 @@ class AlertSettingApiTest(
     }
 
     @Test
-    fun `이미 확인된 같은 주소면 메일을 보내지 않는다`() {
-        val (_, user) = login("a", email = "same@example.com", verified = true)
+    fun `이미 확인된 같은 주소면 메일을 보내지 않고 다음 로그인 때 덮이지 않게 한다`() {
+        val (memberId, user) = login("a", email = "same@example.com", verified = true)
         requestEmail(user, "Same@Example.com").andExpect { status { isNoContent() } }
         assertTrue(emailSender.sent.isEmpty())
+
+        // 제공자 이메일 동의를 철회하고 다시 로그인해도 회원이 고른 주소는 남는다
+        loginService.login(SocialProfile(AuthProvider.KAKAO, "a", null, false, null))
+        assertEquals("same@example.com", jdbc.queryForObject("SELECT email FROM member WHERE id = ?", String::class.java, memberId))
     }
 
     @Test
