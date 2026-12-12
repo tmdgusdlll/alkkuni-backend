@@ -10,9 +10,13 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.DynamicUpdate
 import java.time.LocalDateTime
 
+// 바뀐 칼럼만 UPDATE한다. 04:30 수집은 회수를 잠그지 않고 읽어 매일 seen()으로 고치는데, 모든 칼럼을 쓰면
+// 그사이 관리자가 확정·해제한 product_id·match_status·matched_at을 옛 값으로 되돌린다(PR #95 리뷰). 수집은 매칭 칼럼을 바꾸지 않는다
 @Entity
+@DynamicUpdate
 @Table(name = "recall")
 class Recall(
     @Column(nullable = false, unique = true)
@@ -93,6 +97,24 @@ class Recall(
     /** 번호로 연결하지 못했다. 사람이 볼 후보가 있으면 검수 대기, 없으면 후보 없음. */
     fun needsReview(hasCandidates: Boolean) {
         matchStatus = if (hasCandidates) RecallMatchStatus.PENDING_REVIEW else RecallMatchStatus.NO_MATCH
+    }
+
+    /** 자동·확정으로 제품에 연결돼 있다. 연결 해제 대상이다. */
+    val isLinked: Boolean
+        get() = matchStatus == RecallMatchStatus.AUTO_MATCHED || matchStatus == RecallMatchStatus.CONFIRMED
+
+    /** 관리자가 후보를 수락했다. 연결 시각이 수락 시각이라 그 전에 담긴 서랍에 알림이 간다. */
+    fun confirm(productId: Long, at: LocalDateTime) {
+        this.productId = productId
+        matchStatus = RecallMatchStatus.CONFIRMED
+        matchedAt = at
+    }
+
+    /** 관리자가 잘못된 연결을 풀었다. 남은 후보가 있으면 검수 대기로 돌아간다. 이미 보낸 메일은 되돌리지 않는다. */
+    fun unlink(hasPendingCandidates: Boolean) {
+        productId = null
+        matchedAt = null
+        needsReview(hasPendingCandidates)
     }
 
     /**

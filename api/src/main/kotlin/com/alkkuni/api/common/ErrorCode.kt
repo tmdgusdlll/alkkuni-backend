@@ -22,6 +22,8 @@ enum class ErrorCode(val status: HttpStatus, val message: String) {
     EMAIL_SEND_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "확인 메일은 1분에 한 번, 하루 5번까지 보낼 수 있습니다. 잠시 후 다시 시도해 주세요."),
     // 확인 링크가 만료됐거나(24시간), 새 메일을 받아 이전 링크가 무효가 됐거나, 이미 쓴 링크
     EMAIL_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "확인 링크가 만료되었거나 올바르지 않습니다. 이메일을 다시 입력해 주세요."),
+    // 관리자 검수: 화면이 오래 열려 있는 사이 이미 처리된 후보·회수(AdminRecallService)
+    ADMIN_ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 처리된 항목입니다. 화면을 새로고침해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
     ;
 

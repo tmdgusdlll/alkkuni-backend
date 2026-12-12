@@ -52,6 +52,18 @@ class LoginSessionPolicyTest {
     }
 
     @Test
+    fun `관리자는 로그인 유지를 골라도 30분 무활동이면 끝나고 최대 1일이다`() {
+        val request = startLogin(remember = "true")
+        policy.applyOnLogin(request, admin = true)
+
+        val session = request.session!!
+        assertEquals(30 * 60, session.maxInactiveInterval)
+        assertEquals(now.plusSeconds(24 * 60 * 60).toEpochMilli(), session.getAttribute(LoginSessionPolicy.EXPIRES_AT))
+        assertNull(session.getAttribute(LoginSessionPolicy.REMEMBER_CHOICE))
+        assertFalse(policy.isRemembered(request))
+    }
+
+    @Test
     fun `최대 수명 시각이 되면 만료다`() {
         val request = startLogin(remember = null)
         policy.applyOnLogin(request)

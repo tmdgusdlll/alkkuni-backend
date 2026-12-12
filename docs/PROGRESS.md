@@ -193,7 +193,16 @@
       - [ ] (배포 뒤, 직접) 첫 실행 전에 대상 수를 SELECT로 보고, `run-job.sh notify-recalls`를 손으로 한 번 돌려 받은 메일·`job_run`·`notification` 확인. 그다음 root crontab에 `0 0 * * * bash /opt/alkkuni/deploy/run-job.sh notify-recalls >> /opt/alkkuni/logs/cron-notify-recalls.log 2>&1`(UTC 00:00 = KST 09:00)
       - [ ] (첫 09:00 실행 뒤) 여유 메모리 최저점 확인, `rules.yaml` job-missing에 `notify-recalls` 추가
       - [ ] (③ 머지 뒤 프론트) `/my/alerts` "발송 준비 중" 배지, `/login`·메인 "회수 알림" 준비 중 문구 걷기, `/terms` 2조
-  - 관리자(`ADMIN`) 세션은 일반 회원보다 짧게(예: 30분 무활동, 로그인 유지 없음). 관리자 API를 만들 때 `LoginSessionPolicy`에서 역할별로 나눈다(2026-12-06)
+    - [ ] ④ 관리자 검수(`feat/admin-recall-review`, 2026-12-12, 설계 `docs/superpowers/specs/2026-12-12-admin-recall-review-design.md`): `GET /api/admin/recalls?status=PENDING_REVIEW|NO_MATCH|LINKED`, 후보 `accept`·`reject`, 회수 `unlink`. V31 `admin_audit_log`(INSERT만, 회원 FK 없음, 변경과 같은 트랜잭션)
+      - 권한: `/api/admin/**` `hasRole("ADMIN")` + 서비스 `@PreAuthorize`. 관리자 세션은 30분 무활동·로그인 유지 무시·최대 1일(`LoginSessionPolicy`)
+      - 연결 해제는 그 짝을 후보 `REJECTED`로 남기고, `RecallMatcher`가 거절된 짝은 번호가 같아도 다시 자동 연결하지 않는다. 이미 보낸 메일은 되돌리지 않는다(대기 알림은 발송 직전 정리에서 지워진다)
+      - 회수 행을 `FOR UPDATE`로 잠그고 판단한다. 이미 처리된 건 409 `ADMIN_ALREADY_PROCESSED`
+      - PR #95 `/code-review`(Important 2 고침): ① 04:30 수집이 잠그지 않고 읽은 회수를 모든 칼럼 UPDATE로 저장해, 그사이 관리자가 확정한 연결을 옛 값으로 되돌릴 수 있던 것 → `Recall`에 `@DynamicUpdate`(수집은 매칭 칼럼을 바꾸지 않는다). ② 연결 해제 뒤 맞는 제품에 다시 연결해도 FAILED 알림이 남은 회원에게 새 알림이 안 생기던 것 → 해제 때 그 회수의 FAILED 알림을 지운다
+      - 남는 한계: 잘못 연결된 제품 때문에 이미 SENT된 회원은 다시 연결해도 메일을 다시 받지 않는다(같은 회수를 두 번 보내지 않는다). 받은 메일의 제품명이 틀렸을 수 있다. 잘못된 자동 연결로 메일이 나간 일이 생기면 그때 따로 안내한다
+      - Nginx `/admin` IP 제한은 넣지 않았다(사용자 결정 2026-12-12: 실제 보호는 API 권한, 집 IP가 바뀌면 잠김). 5~6주차 관리자 운영 도구 때 다시 본다
+      - [ ] (배포 뒤, 직접) 운영 DB `UPDATE member SET role = 'ADMIN' WHERE id = <내 회원 id>` 뒤 로그아웃·재로그인(권한은 로그인 때 세션에 들어간다)
+      - [ ] (프론트, 별도 PR) `/admin/recalls` 한 화면: 탭 검수 대기·후보 없음·연결됨, 수락·거절·연결 해제(확인 창), `role`이 ADMIN이 아니면 메인으로, noindex. 아이패드 가로 1180px 기준
+      - [ ] (프론트 배포 뒤) 검수 대기 18건 처리 → 다음 09:00 `notify-recalls` 결과 확인
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
   - CD 자동화(헬스 체크 실패 시 롤백), ~~백업·복구 훈련~~(3단계 앞으로 당김), 보안 체크리스트, 알림(Grafana Alerting → Slack ★ 항목, CloudWatch는 두 EC2 상태 검사만 → SNS → Chatbot → Slack)

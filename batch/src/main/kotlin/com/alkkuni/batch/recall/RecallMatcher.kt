@@ -16,6 +16,7 @@ import java.time.LocalDateTime
  * - 없으면 제품명 trigram 유사도 [MIN_SCORE] 이상 상위 [MAX_CANDIDATES]개를 후보로 남긴다(PENDING_REVIEW, 없으면 NO_MATCH).
  *   이름으로는 자동 연결하지 않는다. 유사도 1.00이어도 같은 이름이 여러 회사에 있고, 0.60인 다른 제품도 있다.
  *
+ * 관리자가 연결을 해제한 짝(후보 REJECTED)은 번호가 같아도 다시 자동 연결하지 않는다(PR ④).
  * 연결된 회수(자동·확정)는 다시 보지 않는다. 검수 대기·후보 없음은 매일 다시 맞춘다(그사이 제품이 적재될 수 있다).
  * 후보는 (회수, 제품) 유니크라 다시 넣어도 늘지 않고, 거절한 후보도 되살아나지 않는다. 몇 번 돌려도 결과가 같다.
  *
@@ -41,7 +42,8 @@ class RecallMatcher(
         var none = 0
         val autoMatched = mutableListOf<Pair<Recall, Long>>()
         for (recall in targets) {
-            val product = recall.reportNo?.let(byReportNo::get)
+            // 관리자가 연결을 해제한 짝(REJECTED)은 번호가 같아도 다시 붙이지 않고 후보 검수로 보낸다(PR ④)
+            val product = recall.reportNo?.let(byReportNo::get)?.takeUnless { isRejected(requireNotNull(recall.id), requireNotNull(it.id)) }
             if (product != null) {
                 autoMatched += recall to requireNotNull(product.id)
                 // 검수 대기였다면 남은 후보는 의미가 없다. 남겨 두면 검수 목록에 떠서, 수락하면 자동 연결을 덮는다
@@ -60,6 +62,11 @@ class RecallMatcher(
         autoMatched.forEach { (recall, productId) -> recall.autoMatch(productId, matchedAt) }
         return Result(auto, pending, none)
     }
+
+    private fun isRejected(recallId: Long, productId: Long): Boolean = jdbc.queryForObject(
+        "SELECT EXISTS (SELECT 1 FROM recall_match_candidate WHERE recall_id = ? AND product_id = ? AND status = 'REJECTED')",
+        Boolean::class.java, recallId, productId,
+    )!!
 
     /** 후보를 더하고, 사람이 아직 보지 않은(PENDING) 후보가 남아 있는지 돌려준다. */
     private fun addCandidates(recall: Recall, at: LocalDateTime): Boolean {

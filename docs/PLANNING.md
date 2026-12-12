@@ -247,7 +247,7 @@ I0030을 비롯한 식약처·공공데이터 API에는 제품 이미지가 없�
 
 ```
 04:30 batch recall          ① I0490 수집(지금 있음) ② 새 회수 매칭 → recall.product_id·matched_at (서랍은 안 봄)
-낮    api 관리자 검수(4단계) 후보 수락 → recall.product_id·matched_at
+낮    api 관리자 검수(4단계) 후보 수락 → recall.product_id·matched_at(CONFIRMED) / 연결 해제 → 그 짝 REJECTED(다시 자동 연결 안 함)
 09:00 batch notify-recalls  ③ 연결된 LISTED 회수 × 서랍 → notification PENDING (ON CONFLICT DO NOTHING)
                             ④ PENDING 발송 → SENT / 재시도 / FAILED, 실패 있으면 작업 실패
 ```
@@ -322,6 +322,7 @@ PR 순서: ① 매칭(V28 `recall.product_id`·`match_status`·`matched_at`, `re
 - 수집 현황: 출처별 커서, 마지막 실행 시각·건수·실패 여부, 수동 실행 버튼.
 - 수동 실행 방식: API는 `collect_request`에 `PENDING` 한 줄만 쓴다. EC2 cron이 1분마다 `PENDING`을 확인해 `RUNNING`으로 바꾸고 batch 컨테이너를 띄우며, batch가 끝나면 `DONE`/`FAILED`와 건수를 남긴다. 새벽 정기 수집도 cron이 같은 테이블에 요청을 넣어 같은 경로로 돈다. API에 Docker 소켓이나 AWS 권한을 주지 않으려는 것이고, 요청 행이 그대로 수집 이력이 된다. 버튼 후 시작까지 최대 1분 걸린다.
 - 권한: `Member.role`(`USER`/`ADMIN`). `/admin/**`은 `ADMIN`만, 서비스 메서드에도 `@PreAuthorize`. 관리자는 소셜 로그인 + 허용 목록이 주된 보호이고, Nginx `/admin` IP 제한은 보조(집 IP가 바뀔 수 있음). 역할 세분화(검수 전용 등)는 운영자가 늘면 추가.
+- 관리자 세션(2026-12-12 구현): 30분 무활동, 로그인 유지 없음, 최대 1일. `/admin` IP 제한은 이번에 넣지 않았다(실제 보호는 API 권한, 집 IP 변경 시 잠김). 수집 실행·데이터 수정이 생길 때 다시 본다.
 - 감사 로그: `admin_audit_log`에 누가·언제·무엇을·전후 값을 남긴다. 변경과 같은 트랜잭션에서 기록하고, 추가만 한다(수정·삭제 없음).
 - 화면(2026-11-15 정함): 프론트(Next.js) 안의 `/admin`. 별도 관리자 앱을 두지 않는다. 집 아이패드 가로(약 1180px)를 기준 화면으로 잡는다(검수가 원문·파싱 결과를 나란히 보는 화면이라 맞는다). 아이패드는 Safari "홈 화면에 추가"로 쓰고 따로 앱을 만들지 않는다.
 - 보기와 조작을 나눈다: 지표·로그를 보는 건 Grafana(아래 "모니터링·알림"), 데이터를 바꾸는 건 관리자 웹 + `/admin/**`. Grafana에는 버튼·권한·감사 로그를 붙이지 않는다.
