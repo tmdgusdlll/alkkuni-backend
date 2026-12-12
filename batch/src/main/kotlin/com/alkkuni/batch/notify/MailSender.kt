@@ -14,14 +14,15 @@ import software.amazon.awssdk.services.sesv2.model.BadRequestException
 import software.amazon.awssdk.services.sesv2.model.MessageRejectedException
 
 /**
- * 텍스트 메일 한 통. 주소 문제면 [MailRejectedException], 그 밖의 예외는 일시 오류로 보고 다음 날 다시 보낸다.
+ * 텍스트 메일 한 통. SES가 발송을 거부하면 [MailRejectedException], 그 밖의 예외는 일시 오류로 보고 다음 날 다시 보낸다.
  * api의 확인 메일(api/mail/EmailSender.kt)과 같은 방식이지만, core가 AWS SDK를 모르게 batch에 따로 둔다.
  */
 fun interface MailSender {
     fun send(to: String, subject: String, text: String)
 }
 
-// 다시 보내도 소용없는 실패(주소 거부·형식 오류). 알림을 바로 FAILED로 끝낸다
+// SES가 발송을 거부함. 회원 주소는 확인을 거쳤고 받는 쪽 주소 문제는 보통 나중에 반송(SNS)으로 오므로,
+// 여기서의 거부는 계정 문제(샌드박스의 미인증 주소, 발신자 미인증)로 본다. 알림을 FAILED로 끝내지 않고 그날 발송을 멈춘다(PR #94 리뷰)
 class MailRejectedException(message: String) : RuntimeException(message)
 
 // 원인 예외를 붙이지 않는다. SES 오류 메시지·"Caused by"에 받는 주소가 들어갈 수 있다(PR #92 리뷰, REVIEW.md)
@@ -53,7 +54,7 @@ class SesMailSender(private val from: String) : MailSender {
         } catch (ex: SdkException) {
             val code = (ex as? AwsServiceException)?.awsErrorDetails()?.errorCode()
             val message = "SES 발송 실패: ${ex.javaClass.simpleName} code=$code"
-            // MessageRejected: 주소를 거부함(샌드박스의 미인증 주소 등). BadRequest: 주소 형식 오류 등 요청 자체가 틀림
+            // MessageRejected: 샌드박스의 미인증 주소·발신자 미인증 등. BadRequest: 요청 자체가 틀림(설정 문제)
             throw when (ex) {
                 is MessageRejectedException, is BadRequestException -> MailRejectedException(message)
                 else -> MailSendException(message)

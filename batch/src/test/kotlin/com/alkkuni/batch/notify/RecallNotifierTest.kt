@@ -15,6 +15,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.time.LocalDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 // 규칙: PLANNING.md "회수 매칭·알림" 대상 계산(③)·발송(④)
@@ -171,18 +172,41 @@ class RecallNotifierTest(
     }
 
     @Test
-    fun `주소 문제는 바로 FAILED로 끝내고 다른 회원에게는 계속 보낸다`() {
+    fun `SES가 발송을 거부하면 그날은 멈추고 알림은 시도 횟수도 올리지 않고 남긴다`() {
+        // 샌드박스·발신자 미인증이면 모든 주소가 거부된다. FAILED로 끝내면 운영 접근이 풀려도 다시 보내지 않는다(PR #94 리뷰)
         val product = product("메타그린 슬림업")
         recall(product)
-        drawer(member("bad@x.com"), product)
-        drawer(member("good@x.com"), product)
-        sender.failures["bad@x.com"] = { MailRejectedException("주소 거부") }
+        drawer(member("a@x.com"), product)
+        drawer(member("b@x.com"), product)
+        sender.failures["a@x.com"] = { MailRejectedException("발송 거부") }
+
+        assertFailsWith<MailRejectedException> { notifier.notifyAll() }
+
+        assertEquals(emptyList(), sender.sent)
+        assertEquals(listOf("PENDING", "PENDING"), statuses())
+        assertEquals(0, jdbc.queryForObject("SELECT max(attempts) FROM notification", Int::class.java))
+        sender.failures.clear()
+        notifier.notifyAll()
+        assertEquals(2, sender.sent.size)
+    }
+
+    @Test
+    fun `발송 도중 탈퇴한 회원의 실패는 건너뛰고 다음 회원에게 계속 보낸다`() {
+        val product = product("메타그린 슬림업")
+        recall(product)
+        val leaving = member("leaving@x.com")
+        drawer(leaving, product)
+        drawer(member("next@x.com"), product)
+        // 목록을 읽은 뒤 탈퇴(CASCADE로 알림 행도 지워짐)하고 발송은 일시 오류
+        sender.failures["leaving@x.com"] = {
+            jdbc.update("DELETE FROM member WHERE id = ?", leaving)
+            RuntimeException("일시 오류")
+        }
 
         val result = notifier.notifyAll()
 
-        assertEquals(listOf("good@x.com"), sender.sent.map { it.first })
-        assertEquals(RecallNotifier.Result(sent = 1, retrying = 0, failed = 1), result)
-        assertEquals(listOf("FAILED", "SENT"), statuses())
+        assertEquals(listOf("next@x.com"), sender.sent.map { it.first })
+        assertEquals(RecallNotifier.Result(sent = 1, retrying = 0, failed = 0), result)
     }
 
     private fun statuses(): List<String> =

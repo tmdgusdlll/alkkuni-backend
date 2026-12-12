@@ -15,6 +15,7 @@ import java.time.LocalDateTime
  * 2. 그사이 조건에서 빠진 대기 알림(알림 끔·주소 확정 풀림·서랍에서 뺌·회수 목록에서 빠짐)은 지운다.
  *    나중에 다시 조건을 채우면 다음 날 다시 들어온다.
  * 3. 남은 PENDING을 회원의 지금 주소로 보낸다. 한 통마다 따로 커밋해서, 도중에 죽어도 보낸 메일을 다시 보내지 않는다.
+ *    일시 오류는 다음 날 다시(3번째 FAILED). SES가 발송 자체를 거부하면([MailRejectedException]) 상태를 두고 그날 멈춘다.
  *    보낸 뒤 SENT로 바꾸므로 그 사이에 죽으면 드물게 한 통이 중복된다(최소 한 번).
  *
  * 실패해도 예외를 던지지 않고 건수로 돌려준다. 작업을 실패로 남길지는 [NotifyRecallsJob]이 정한다.
@@ -60,28 +61,34 @@ class RecallNotifier(
         var failed = 0
         for (p in pending()) {
             val now = LocalDateTime.now(clock)
+            // try에는 발송만 넣는다. SES가 받은 뒤 SENT 저장이 실패하면 발송 실패로 세지 않고 작업을 멈춘다(PR #94 리뷰)
             try {
                 sender.send(p.email, subject(p), body(p))
-                jdbc.update(
-                    "UPDATE notification SET status = 'SENT', attempts = attempts + 1, last_attempt_at = ?, sent_at = ? WHERE id = ?",
-                    now, now, p.id,
-                )
-                sent++
+            } catch (ex: MailRejectedException) {
+                // 계정 문제(샌드박스·발신자 미인증)라 다른 회원도 다 거부된다. 상태를 그대로 두고 멈춰 고친 뒤 다시 보낸다
+                log.error("SES가 발송을 거부해 회수 알림을 멈춘다(notification id={}, 보냄 {}건): {}", p.id, sent, ex.message)
+                throw ex
             } catch (ex: Exception) {
-                // 로그에 주소를 남기지 않는다. SES 예외는 MailSender가 주소 없는 메시지로 바꿔 둔다
-                val rejected = ex is MailRejectedException
-                val status = jdbc.queryForObject(
+                // 로그에 주소를 남기지 않는다. SES 예외는 MailSender가 주소 없는 메시지로 바꿔 둔다.
+                // 목록을 읽은 뒤 탈퇴했으면(CASCADE) 행이 없어 결과가 비고, 그 건은 건너뛴다
+                val status = jdbc.queryForList(
                     """
                     UPDATE notification
                     SET attempts = attempts + 1, last_attempt_at = ?,
-                        status = CASE WHEN ? OR attempts + 1 >= $MAX_ATTEMPTS THEN 'FAILED' ELSE 'PENDING' END
+                        status = CASE WHEN attempts + 1 >= $MAX_ATTEMPTS THEN 'FAILED' ELSE 'PENDING' END
                     WHERE id = ? RETURNING status
                     """.trimIndent(),
-                    String::class.java, now, rejected, p.id,
-                )
+                    String::class.java, now, p.id,
+                ).firstOrNull() ?: continue
                 log.warn("회수 알림 발송 실패(notification id={}, 결과 {}): {}", p.id, status, ex.message)
                 if (status == "FAILED") failed++ else retrying++
+                continue
             }
+            jdbc.update(
+                "UPDATE notification SET status = 'SENT', attempts = attempts + 1, last_attempt_at = ?, sent_at = ? WHERE id = ?",
+                now, now, p.id,
+            )
+            sent++
         }
         return Result(sent, retrying, failed)
     }
