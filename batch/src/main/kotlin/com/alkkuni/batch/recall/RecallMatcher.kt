@@ -6,6 +6,7 @@ import com.alkkuni.core.recall.repository.RecallRepository
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.LocalDateTime
 
 /**
@@ -25,30 +26,38 @@ class RecallMatcher(
     private val recallRepository: RecallRepository,
     private val productRepository: ProductRepository,
     private val jdbc: JdbcTemplate,
+    private val clock: Clock,
 ) {
     data class Result(val autoMatched: Int, val pendingReview: Int, val noMatch: Int)
 
     @Transactional
-    fun match(at: LocalDateTime): Result {
+    fun match(): Result {
+        val startedAt = LocalDateTime.now(clock)
         val targets = recallRepository.findMatchTargets(Recall.HEALTH_FUNCTIONAL_FOOD)
         val byReportNo = productRepository.findAllByReportNoIn(targets.mapNotNull { it.reportNo }).associateBy { it.reportNo }
 
         var auto = 0
         var pending = 0
         var none = 0
+        val autoMatched = mutableListOf<Pair<Recall, Long>>()
         for (recall in targets) {
             val product = recall.reportNo?.let(byReportNo::get)
             if (product != null) {
-                recall.autoMatch(requireNotNull(product.id), at)
+                autoMatched += recall to requireNotNull(product.id)
                 // 검수 대기였다면 남은 후보는 의미가 없다. 남겨 두면 검수 목록에 떠서, 수락하면 자동 연결을 덮는다
                 jdbc.update("DELETE FROM recall_match_candidate WHERE recall_id = ? AND status = 'PENDING'", recall.id)
                 auto++
                 continue
             }
-            val hasCandidates = addCandidates(recall, at)
+            val hasCandidates = addCandidates(recall, startedAt)
             recall.needsReview(hasCandidates)
             if (hasCandidates) pending++ else none++
         }
+        // 연결 시각은 일을 다 마친 뒤(커밋 직전)에 찍는다. 발송 batch는 이 시각 전에 담긴 서랍에만 메일을 보내는데,
+        // 작업 시작 시각을 찍으면 그 뒤 커밋 전까지(상세 화면에 회수가 아직 안 보이는 동안) 담은 회원이 메일과 화면 경고를 모두 놓친다.
+        // ponytail: 이 시각과 커밋 사이 수 ms는 남는다. 서랍 담기와 그 순간이 겹칠 일은 사실상 없어 따로 막지 않는다
+        val matchedAt = LocalDateTime.now(clock)
+        autoMatched.forEach { (recall, productId) -> recall.autoMatch(productId, matchedAt) }
         return Result(auto, pending, none)
     }
 

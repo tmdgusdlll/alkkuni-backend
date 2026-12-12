@@ -4,13 +4,20 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -36,7 +43,36 @@ class RecallMatcherTest(
         private const val HEALTH = "건강기능식품"
     }
 
+    /** 테스트에서 시각을 정하는 시계. 앱의 시계(BatchConfig)보다 먼저 주입된다. */
+    class MutableClock : Clock() {
+        private val zone: ZoneId = ZoneId.of("Asia/Seoul")
+        private var instant: Instant = Instant.now()
+        // 읽을 때마다 이만큼 흐른다. 작업 도중 시간이 지나는 것을 흉내 낸다
+        var tick: Duration = Duration.ZERO
+
+        fun set(time: LocalDateTime) {
+            instant = time.atZone(zone).toInstant()
+            tick = Duration.ZERO
+        }
+
+        override fun getZone(): ZoneId = zone
+        override fun withZone(zone: ZoneId): Clock = this
+        override fun instant(): Instant = instant.also { instant = instant.plus(tick) }
+    }
+
+    @TestConfiguration
+    class ClockConfig {
+        @Bean
+        @Primary
+        fun mutableClock() = MutableClock()
+    }
+
     private val at = LocalDateTime.of(2026, 12, 12, 4, 30)
+
+    @Autowired private lateinit var clock: MutableClock
+
+    // 매칭은 시계를 읽어 연결 시각을 찍는다. 테스트는 시각을 정해 두고 돌린다
+    private fun matchAt(time: LocalDateTime) = clock.set(time).let { matcher.match() }
     private var seq = 0
 
     @BeforeEach
@@ -49,7 +85,7 @@ class RecallMatcherTest(
         val product = product("2004001", "메타그린 슬림업")
         val recall = recall("2004001", "메타그린 슬림업(30정)")
 
-        val result = matcher.match(at)
+        val result = matchAt(at)
 
         assertEquals(Match(product, "AUTO_MATCHED", at), matchOf(recall))
         assertEquals(emptyList(), candidates(recall))
@@ -57,11 +93,27 @@ class RecallMatcherTest(
     }
 
     @Test
+    fun `연결 시각은 작업을 시작한 때가 아니라 일을 마친 뒤에 찍는다`() {
+        // 작업 시작 시각을 찍으면, 그 뒤 커밋 전까지 서랍에 담은 회원이 발송 대상(created_at <= matched_at)에서 빠진다
+        product("2004001", "메타그린 슬림업")
+        val auto = recall("2004001", "메타그린 슬림업")
+        product("1", "멀티비타민 올인원")
+        val pending = recall(null, "멀티비타민 올인원")
+        clock.set(at)
+        clock.tick = Duration.ofMinutes(1)
+
+        matcher.match()
+
+        val startedAt = jdbc.queryForObject("SELECT created_at FROM recall_match_candidate WHERE recall_id = ?", LocalDateTime::class.java, pending)!!
+        assertTrue(matchOf(auto).matchedAt!! > startedAt, "${matchOf(auto).matchedAt} > $startedAt")
+    }
+
+    @Test
     fun `건강기능식품이 아닌 회수는 번호가 같아도 매칭하지 않는다`() {
         product("2004001", "슬림 음료")
         val recall = recall("2004001", "슬림 음료", type = "가공식품")
 
-        matcher.match(at)
+        matchAt(at)
 
         assertEquals(Match(null, null, null), matchOf(recall))
         assertEquals(emptyList(), candidates(recall))
@@ -74,7 +126,7 @@ class RecallMatcherTest(
         val b = product("2", "멀티비타민 올인원")
         val recall = recall(null, "멀티비타민 올인원")
 
-        val result = matcher.match(at)
+        val result = matchAt(at)
 
         assertEquals(Match(null, "PENDING_REVIEW", null), matchOf(recall))
         assertEquals(setOf(a, b), candidates(recall).map { it.productId }.toSet())
@@ -87,7 +139,7 @@ class RecallMatcherTest(
         val similar = product("1", "알티지 오메가3 1100 프리미엄")
         val recall = recall("9999", "프리미엄 알티지 오메가-3 1100")
 
-        matcher.match(at)
+        matchAt(at)
 
         assertEquals("PENDING_REVIEW", matchOf(recall).status)
         assertEquals(listOf(similar), candidates(recall).map { it.productId })
@@ -100,7 +152,7 @@ class RecallMatcherTest(
         product("2", "홍삼정 골드")
         val recall = recall(null, "알티지 오메가3")
 
-        val result = matcher.match(at)
+        val result = matchAt(at)
 
         assertEquals(Match(null, "NO_MATCH", null), matchOf(recall))
         assertEquals(emptyList(), candidates(recall))
@@ -115,7 +167,7 @@ class RecallMatcherTest(
         val sameMaker = product("x", "루테인 지아잔틴", manufacturer = "(주)알꾼헬스")
         val recall = recall(null, "루테인 지아잔틴", manufacturer = "알꾼헬스")
 
-        matcher.match(at)
+        matchAt(at)
 
         val found = candidates(recall)
         assertEquals(5, found.size)
@@ -128,7 +180,7 @@ class RecallMatcherTest(
         val product = product("2004001", "메타그린 슬림업")
         val recall = recall("2004001", "메타그린 슬림업", listStatus = "DELISTED")
 
-        matcher.match(at)
+        matchAt(at)
 
         assertEquals(product, matchOf(recall).productId)
     }
@@ -140,13 +192,13 @@ class RecallMatcherTest(
         val pending = recall(null, "멀티비타민 올인원")
         product("1", "멀티비타민 올인원")
         val noMatch = recall("2004999", "아쿠아셀 오메가3")
-        matcher.match(at)
+        matchAt(at)
 
         // 그사이 번호가 맞는 제품과 이름이 비슷한 제품이 적재됐다
         val loaded = product("2004999", "아쿠아셀 알티지 오메가3")
         val newCandidate = product("2", "멀티비타민 올인원 플러스")
         val later = at.plusDays(1)
-        val result = matcher.match(later)
+        val result = matchAt(later)
 
         assertEquals(Match(matched, "AUTO_MATCHED", at), matchOf(auto))
         assertEquals(Match(loaded, "AUTO_MATCHED", later), matchOf(noMatch))
@@ -161,10 +213,10 @@ class RecallMatcherTest(
     fun `거절한 후보만 남은 회수는 다시 돌려도 되살아나지 않고 NO_MATCH다`() {
         product("1", "멀티비타민 올인원")
         val recall = recall(null, "멀티비타민 올인원")
-        matcher.match(at)
+        matchAt(at)
         jdbc.update("UPDATE recall_match_candidate SET status = 'REJECTED' WHERE recall_id = ?", recall)
 
-        matcher.match(at.plusDays(1))
+        matchAt(at.plusDays(1))
 
         assertEquals("NO_MATCH", matchOf(recall).status)
         assertEquals(listOf("REJECTED"), candidates(recall).map { it.status })
@@ -175,12 +227,12 @@ class RecallMatcherTest(
         val names = listOf("루테인 지아잔틴", "루테인 지아잔틴 골드", "루테인 지아잔틴 플러스", "루테인 지아잔틴 164", "루테인 지아잔틴 아이", "루테인 지아잔틴 맥스")
         val ids = names.mapIndexed { i, n -> product("$i", n) }
         val recall = recall(null, "루테인 지아잔틴")
-        matcher.match(at)
+        matchAt(at)
         val first = candidates(recall).map { it.productId }
         assertEquals(5, first.size)
         jdbc.update("UPDATE recall_match_candidate SET status = 'REJECTED' WHERE recall_id = ?", recall)
 
-        matcher.match(at.plusDays(1))
+        matchAt(at.plusDays(1))
 
         // 거절한 후보가 상위 5개 자리를 차지하지 않는다
         val sixth = ids.single { it !in first }
@@ -192,11 +244,11 @@ class RecallMatcherTest(
     fun `검수 대기였던 회수가 번호로 연결되면 남은 대기 후보를 지운다`() {
         product("1", "멀티비타민 올인원")
         val recall = recall("2004999", "멀티비타민 올인원")
-        matcher.match(at)
+        matchAt(at)
         assertEquals(1, candidates(recall).size)
 
         val loaded = product("2004999", "멀티비타민 올인원 골드")
-        matcher.match(at.plusDays(1))
+        matchAt(at.plusDays(1))
 
         // 남겨 두면 검수 목록에 떠서, 수락하면 자동 연결을 덮는다
         assertEquals(Match(loaded, "AUTO_MATCHED", at.plusDays(1)), matchOf(recall))
@@ -210,7 +262,7 @@ class RecallMatcherTest(
         val recall = recall("2004001", "멀티비타민 올인원")
         jdbc.update("UPDATE recall SET product_id = ?, match_status = 'CONFIRMED', matched_at = ? WHERE id = ?", confirmed, at, recall)
 
-        matcher.match(at.plusDays(1))
+        matchAt(at.plusDays(1))
 
         assertEquals(Match(confirmed, "CONFIRMED", at), matchOf(recall))
         assertTrue(other != matchOf(recall).productId)

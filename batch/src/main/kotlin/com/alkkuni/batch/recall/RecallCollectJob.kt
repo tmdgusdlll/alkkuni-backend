@@ -76,7 +76,7 @@ class RecallCollectJob(
         )
         run.processed = seqCount
         run.changed = result.created + result.delisted + result.relisted
-        val matched = matcher.match(collectedAt)
+        val matched = matcher.match()
         log.info(
             "회수 매칭 완료: 자동 연결 {}건, 검수 대기 {}건, 후보 없음 {}건",
             matched.autoMatched, matched.pendingReview, matched.noMatch,

@@ -6,8 +6,6 @@ import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
-import java.time.Clock
-import java.time.LocalDateTime
 
 /**
  * 회수 매칭만 다시 돌린다. 매일은 회수 수집(RecallCollectJob) 끝에 함께 돈다.
@@ -20,12 +18,11 @@ import java.time.LocalDateTime
 class MatchRecallsJob(
     private val matcher: RecallMatcher,
     private val jobLock: JobLock,
-    private val clock: Clock,
 ) : ApplicationRunner {
 
     override fun run(args: ApplicationArguments) {
         val result = jobLock.withLock(RecallCollectJob.SERVICE) { run ->
-            matcher.match(LocalDateTime.now(clock)).also {
+            matcher.match().also {
                 run.processed = it.autoMatched + it.pendingReview + it.noMatch
                 run.changed = it.autoMatched
             }
