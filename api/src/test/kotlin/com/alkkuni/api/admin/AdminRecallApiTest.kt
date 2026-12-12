@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
@@ -24,7 +25,11 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.time.LocalDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -38,6 +43,7 @@ class AdminRecallApiTest(
     @Autowired private val jdbc: JdbcTemplate,
     @Autowired private val loginService: MemberLoginService,
     @Autowired private val recallRepository: RecallRepository,
+    @Autowired private val tx: TransactionTemplate,
 ) {
     companion object {
         @Container
@@ -112,7 +118,8 @@ class AdminRecallApiTest(
     fun `수락한 회수는 다음 매칭 대상이 아니다`() {
         val recall = recall("멀티비타민")
         accept(candidate(recall, product("멀티비타민"))).andExpect { status { isNoContent() } }
-        assertEquals(emptyList(), recallRepository.findMatchTargets(HEALTH).map { it.id })
+        // 매칭 batch처럼 트랜잭션 안에서 읽는다(잠금 쿼리)
+        assertEquals(emptyList(), tx.execute { recallRepository.findMatchTargets(HEALTH).map { it.id } })
     }
 
     @Test
@@ -235,6 +242,30 @@ class AdminRecallApiTest(
         mvc.get("/api/admin/recalls?status=WHATEVER") { with(admin()) }.andExpect {
             status { isBadRequest() }
             jsonPath("$.error.code") { value("INVALID_INPUT") }
+        }
+    }
+
+    @Test
+    fun `매칭 batch가 읽은 회수는 끝날 때까지 잠겨 관리자 변경과 엇갈려 덮어쓰지 않는다`() {
+        // batch가 잠그지 않으면, batch가 읽은 뒤 관리자가 수락하고 batch가 옛 값을 저장해 확정 연결이 사라진다
+        val recall = recall("멀티비타민")
+        val loaded = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val batch = thread {
+            tx.execute {
+                recallRepository.findMatchTargets(HEALTH)
+                loaded.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+        }
+        loaded.await(10, TimeUnit.SECONDS)
+        try {
+            assertFailsWith<Exception> {
+                jdbc.queryForList("SELECT id FROM recall WHERE id = ? FOR UPDATE NOWAIT", recall)
+            }
+        } finally {
+            release.countDown()
+            batch.join()
         }
     }
 

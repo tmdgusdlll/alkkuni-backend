@@ -14,6 +14,9 @@ interface RecallRepository : JpaRepository<Recall, Long> {
 
     // 매칭할 회수: 건강기능식품 중 아직 매칭 전이거나 검수 대기·후보 없음인 것. 연결된 건(자동·확정)은 다시 보지 않는다.
     // 목록에서 빠진(DELISTED) 회수도 상세 이력에 나오므로 맞춘다.
+    // 잠근다: 매칭 트랜잭션(수 초) 동안 관리자 검수가 같은 회수를 바꾸면, 매칭이 읽어 둔 옛 값을 저장해 확정 연결을 지운다.
+    // 관리자가 먼저 잠갔으면 여기서 기다렸다가 바뀐 상태로 조건을 다시 보고(CONFIRMED면 빠진다) 진행한다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(
         """
         SELECT r FROM Recall r
