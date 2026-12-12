@@ -95,6 +95,24 @@ class Recall(
         matchStatus = if (hasCandidates) RecallMatchStatus.PENDING_REVIEW else RecallMatchStatus.NO_MATCH
     }
 
+    /** 자동·확정으로 제품에 연결돼 있다. 연결 해제 대상이다. */
+    val isLinked: Boolean
+        get() = matchStatus == RecallMatchStatus.AUTO_MATCHED || matchStatus == RecallMatchStatus.CONFIRMED
+
+    /** 관리자가 후보를 수락했다. 연결 시각이 수락 시각이라 그 전에 담긴 서랍에 알림이 간다. */
+    fun confirm(productId: Long, at: LocalDateTime) {
+        this.productId = productId
+        matchStatus = RecallMatchStatus.CONFIRMED
+        matchedAt = at
+    }
+
+    /** 관리자가 잘못된 연결을 풀었다. 남은 후보가 있으면 검수 대기로 돌아간다. 이미 보낸 메일은 되돌리지 않는다. */
+    fun unlink(hasPendingCandidates: Boolean) {
+        productId = null
+        matchedAt = null
+        needsReview(hasPendingCandidates)
+    }
+
     /**
      * 이번 목록에 있었다. 원본 값이 고쳐졌을 수 있어 덮어쓰고, 빠졌던 건이면 다시 목록에 올린다.
      * 등록일은 null이면 덮어쓰지 않는다. 식약처가 형식을 바꿔 읽지 못한 날 이미 저장된 날짜가 지워지지 않게 한다.

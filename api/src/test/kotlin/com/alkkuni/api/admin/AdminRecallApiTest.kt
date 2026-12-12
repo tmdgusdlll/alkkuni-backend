@@ -1,0 +1,237 @@
+package com.alkkuni.api.admin
+
+import com.alkkuni.api.auth.MemberLoginService
+import com.alkkuni.api.auth.MemberOAuth2UserService
+import com.alkkuni.api.auth.SocialProfile
+import com.alkkuni.core.member.enums.AuthProvider
+import com.alkkuni.core.recall.repository.RecallRepository
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.oauth2.core.user.DefaultOAuth2User
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.post
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
+import java.time.LocalDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+// 관리자 회수 검수(PLANNING.md "회수 매칭·알림" PR ④). 수락·거절·연결 해제와 감사 로그를 실제 DB로 확인한다.
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+@ActiveProfiles("test")
+class AdminRecallApiTest(
+    @Autowired private val mvc: MockMvc,
+    @Autowired private val jdbc: JdbcTemplate,
+    @Autowired private val loginService: MemberLoginService,
+    @Autowired private val recallRepository: RecallRepository,
+) {
+    companion object {
+        @Container
+        @ServiceConnection
+        val postgres = PostgreSQLContainer("postgres:17")
+
+        private const val HEALTH = "건강기능식품"
+    }
+
+    private var seq = 0
+    private var adminId = 0L
+
+    @BeforeEach
+    fun clean() {
+        jdbc.execute("TRUNCATE admin_audit_log, recall, recall_match_candidate, notification, product, product_ingredient, product_category, shopping_link, drawer_item, member CASCADE")
+        adminId = loginService.login(SocialProfile(AuthProvider.KAKAO, "admin", null, false, null)).id!!
+        jdbc.update("UPDATE member SET role = 'ADMIN' WHERE id = ?", adminId)
+    }
+
+    @Test
+    fun `일반 회원은 403이고 아무것도 바뀌지 않는다`() {
+        val recall = recall("멀티비타민")
+        val candidate = candidate(recall, product("멀티비타민"))
+
+        mvc.post("/api/admin/recall-candidates/$candidate/accept") { with(user()); with(csrf()) }.andExpect {
+            status { isForbidden() }
+            jsonPath("$.error.code") { value("FORBIDDEN") }
+        }
+        assertEquals("PENDING", candidateStatus(candidate))
+        assertEquals(0, auditCount())
+    }
+
+    @Test
+    fun `비로그인은 401이다`() {
+        val candidate = candidate(recall("멀티비타민"), product("멀티비타민"))
+        mvc.post("/api/admin/recall-candidates/$candidate/accept") { with(csrf()) }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `CSRF 없는 수락은 403이다`() {
+        val candidate = candidate(recall("멀티비타민"), product("멀티비타민"))
+        mvc.post("/api/admin/recall-candidates/$candidate/accept") { with(admin()) }.andExpect { status { isForbidden() } }
+        assertEquals("PENDING", candidateStatus(candidate))
+    }
+
+    @Test
+    fun `수락하면 회수가 그 제품에 확정 연결되고 다른 후보는 지워지고 감사 로그가 남는다`() {
+        val recall = recall("멀티비타민")
+        val right = product("멀티비타민 A")
+        val accepted = candidate(recall, right)
+        val other = candidate(recall, product("멀티비타민 B"))
+        // 다른 회수는 건드리지 않는다
+        val otherRecall = recall("오메가3")
+        val otherCandidate = candidate(otherRecall, product("오메가3"))
+
+        accept(accepted).andExpect { status { isNoContent() } }
+
+        val match = matchOf(recall)
+        assertEquals(right, match.productId)
+        assertEquals("CONFIRMED", match.status)
+        assertNotNull(match.matchedAt)
+        assertEquals("ACCEPTED", candidateStatus(accepted))
+        assertNull(candidateStatus(other))
+        assertEquals("PENDING_REVIEW", matchOf(otherRecall).status)
+        assertEquals("PENDING", candidateStatus(otherCandidate))
+
+        val log = audit().single()
+        assertEquals(Audit(adminId, "RECALL_CANDIDATE_ACCEPT", recall, "PENDING_REVIEW", "CONFIRMED"), log)
+    }
+
+    @Test
+    fun `수락한 회수는 다음 매칭 대상이 아니다`() {
+        val recall = recall("멀티비타민")
+        accept(candidate(recall, product("멀티비타민"))).andExpect { status { isNoContent() } }
+        assertEquals(emptyList(), recallRepository.findMatchTargets(HEALTH).map { it.id })
+    }
+
+    @Test
+    fun `거절하고 남은 후보가 없으면 후보 없음이 된다`() {
+        val recall = recall("멀티비타민")
+        val candidate = candidate(recall, product("멀티비타민"))
+
+        reject(candidate).andExpect { status { isNoContent() } }
+
+        assertEquals("REJECTED", candidateStatus(candidate))
+        assertEquals(Match(null, "NO_MATCH", null), matchOf(recall))
+        assertEquals(Audit(adminId, "RECALL_CANDIDATE_REJECT", recall, "PENDING_REVIEW", "NO_MATCH"), audit().single())
+    }
+
+    @Test
+    fun `거절해도 남은 후보가 있으면 검수 대기 그대로다`() {
+        val recall = recall("멀티비타민")
+        val first = candidate(recall, product("멀티비타민 A"))
+        candidate(recall, product("멀티비타민 B"))
+
+        reject(first).andExpect { status { isNoContent() } }
+
+        assertEquals("PENDING_REVIEW", matchOf(recall).status)
+    }
+
+    @Test
+    fun `연결 해제하면 연결이 지워지고 그 짝은 거절로 남는다`() {
+        val linked = product("메타그린")
+        val recall = recall("메타그린")
+        jdbc.update("UPDATE recall SET product_id = ?, match_status = 'AUTO_MATCHED', matched_at = now() WHERE id = ?", linked, recall)
+
+        unlink(recall).andExpect { status { isNoContent() } }
+
+        assertEquals(Match(null, "NO_MATCH", null), matchOf(recall))
+        assertEquals("REJECTED", jdbc.queryForObject(
+            "SELECT status FROM recall_match_candidate WHERE recall_id = ? AND product_id = ?", String::class.java, recall, linked,
+        ))
+        assertEquals(Audit(adminId, "RECALL_UNLINK", recall, "AUTO_MATCHED", "NO_MATCH"), audit().single())
+        assertEquals(linked.toString(), jdbc.queryForObject("SELECT before ->> 'productId' FROM admin_audit_log", String::class.java))
+    }
+
+    @Test
+    fun `이미 처리된 후보를 다시 수락하면 409이고 감사 로그가 늘지 않는다`() {
+        val candidate = candidate(recall("멀티비타민"), product("멀티비타민"))
+        accept(candidate).andExpect { status { isNoContent() } }
+
+        accept(candidate).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ADMIN_ALREADY_PROCESSED") }
+        }
+        assertEquals(1, auditCount())
+    }
+
+    @Test
+    fun `연결 안 된 회수를 해제하면 409다`() {
+        val recall = recall("멀티비타민")
+        candidate(recall, product("멀티비타민"))
+        unlink(recall).andExpect { status { isConflict() } }
+        assertEquals(0, auditCount())
+    }
+
+    @Test
+    fun `없는 후보는 404다`() {
+        accept(999_999).andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("NOT_FOUND") }
+        }
+    }
+
+    data class Match(val productId: Long?, val status: String?, val matchedAt: LocalDateTime?)
+    data class Audit(val memberId: Long, val action: String, val targetId: Long, val beforeStatus: String?, val afterStatus: String?)
+
+    private fun accept(candidateId: Long) = mvc.post("/api/admin/recall-candidates/$candidateId/accept") { with(admin()); with(csrf()) }
+    private fun reject(candidateId: Long) = mvc.post("/api/admin/recall-candidates/$candidateId/reject") { with(admin()); with(csrf()) }
+    private fun unlink(recallId: Long) = mvc.post("/api/admin/recalls/$recallId/unlink") { with(admin()); with(csrf()) }
+
+    private fun admin() = oauth2Login().oauth2User(principal(adminId, "ROLE_ADMIN"))
+    private fun user() =
+        oauth2Login().oauth2User(principal(loginService.login(SocialProfile(AuthProvider.KAKAO, "user", null, false, null)).id!!, "ROLE_USER"))
+
+    private fun principal(memberId: Long, role: String) = DefaultOAuth2User(
+        listOf(SimpleGrantedAuthority(role)),
+        mapOf(MemberOAuth2UserService.MEMBER_ID to memberId.toString()),
+        MemberOAuth2UserService.MEMBER_ID,
+    )
+
+    private fun matchOf(recallId: Long): Match = jdbc.queryForObject(
+        "SELECT product_id, match_status, matched_at FROM recall WHERE id = ?",
+        { rs, _ -> Match(rs.getObject(1) as Long?, rs.getString(2), rs.getObject(3, LocalDateTime::class.java)) },
+        recallId,
+    )!!
+
+    private fun candidateStatus(id: Long): String? =
+        jdbc.queryForList("SELECT status FROM recall_match_candidate WHERE id = ?", String::class.java, id).singleOrNull()
+
+    private fun auditCount(): Int = jdbc.queryForObject("SELECT count(*) FROM admin_audit_log", Int::class.java)!!
+
+    private fun audit(): List<Audit> = jdbc.query(
+        "SELECT member_id, action, target_id, before ->> 'matchStatus', after ->> 'matchStatus' FROM admin_audit_log WHERE target_type = 'RECALL' ORDER BY id",
+    ) { rs, _ -> Audit(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5)) }
+
+    private fun product(name: String): Long = jdbc.queryForObject(
+        """
+        INSERT INTO product (report_no, name, raw_material, status, parse_status, parser_version, export_only)
+        VALUES (?, ?, false, 'ACTIVE', 'PARSED', '1', false) RETURNING id
+        """.trimIndent(),
+        Long::class.java, "A${seq++}", name,
+    )!!
+
+    // 검수 대기 회수. 매칭 batch가 남긴 상태를 흉내 낸다
+    private fun recall(productName: String): Long = jdbc.queryForObject(
+        """
+        INSERT INTO recall (source_seq, report_no, product_name, product_type, list_status, match_status, first_seen_at, last_seen_at)
+        VALUES (?, NULL, ?, ?, 'LISTED', 'PENDING_REVIEW', now(), now()) RETURNING id
+        """.trimIndent(),
+        Long::class.java, "S${seq++}", productName, HEALTH,
+    )!!
+
+    private fun candidate(recallId: Long, productId: Long, score: String = "0.800"): Long = jdbc.queryForObject(
+        "INSERT INTO recall_match_candidate (recall_id, product_id, score, status, created_at) VALUES (?, ?, ?::numeric, 'PENDING', now()) RETURNING id",
+        Long::class.java, recallId, productId, score,
+    )!!
+}
