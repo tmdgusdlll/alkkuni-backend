@@ -256,7 +256,7 @@ I0030을 비롯한 식약처·공공데이터 API에는 제품 이미지가 없�
 - **매칭 시점**: 매일 회수 수집 끝에 새 회수와 아직 `PENDING_REVIEW`·`NO_MATCH`인 회수를 다시 맞춘다(그사이 제품이 적재됐을 수 있다). 따로 돌리는 `alkkuni.job=match-recalls`도 둔다.
 - **상세 화면 회수 이력**은 신고번호 조회 대신 `recall.product_id`로 찾는다. 화면은 그대로, 사람이 확정한 회수까지 보인다.
 - **대상 계산(③)**: `drawer_item` × `member.email_verified AND member.email_from_user`(회원이 확정한 주소, "인증" 절) × `member.recall_alert_enabled` × `recall.list_status = 'LISTED'`, 그리고 `drawer_item.created_at <= recall.matched_at`(회수 뒤에 담은 서랍은 메일 없이 화면 경고만). 처음 켤 때 이미 `LISTED`인 회수도 대상이다(소비기한이 남은 회수만 목록에 있어 지금도 유효한 경고).
-- **발송(④)**: 보낸 뒤 `SENT` 표시(최소 한 번, 드물게 1통 중복). 일시 오류는 SDK 재시도 → `PENDING` 유지·`attempts` +1 → 3일째 `FAILED`. 주소 문제는 바로 `FAILED`. 탈퇴하면 `ON DELETE CASCADE`로 행도 지운다.
+- **발송(④)**: 보낸 뒤 `SENT` 표시(최소 한 번, 드물게 1통 중복). 일시 오류는 SDK 재시도 → `PENDING` 유지·`attempts` +1 → 3일째 `FAILED`. 주소 문제는 바로 `FAILED`. 탈퇴하면 `ON DELETE CASCADE`로 행도 지운다. 보내기 직전에 대상 조건을 다시 본다: 그사이 알림을 끄거나, 확정을 풀거나, 서랍에서 빼거나, 회수가 목록에서 빠진 `PENDING`은 지운다(다시 조건을 채우면 다음 날 다시 들어온다). 주소는 보낼 때의 `member.email`을 쓴다(2026-12-12).
 - **발송 시각 09:00 KST**(cron `0 0 * * *` UTC): 새벽 수집 직후 보내면 새벽에 알림이 울린다.
 - **batch에서 보내는 이유**: api `@Scheduled`면 api에 AWS SDK가 상주한다(지금 batch에만 있음). 한 달 1~2건이라 하루 한 번 뜨는 batch로 충분하다. 관리자 확정 뒤 다음 날까지가 너무 늦으면 발송만 api로 옮긴다.
 - **메일 문구**: 회수는 특정 생산분만 대상이고 사용자가 가진 생산분은 모른다. 그래서 "갖고 계신 제품의 소비기한이 {`recall.expiry_text` 원문}이면 섭취를 멈추고 구입처에 문의하세요"로 확인을 부탁한다. 소비기한 형식이 제각각(`2027.11.1`, `20270811`, `제조일로부터 24개월`)이라 날짜로 바꾸지 않는다.

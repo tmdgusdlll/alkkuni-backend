@@ -141,11 +141,13 @@ CREATE TABLE notification (
     member_id     BIGINT      NOT NULL,
     recall_id     BIGINT      NOT NULL,
     status        VARCHAR(20) NOT NULL,
-    attempt_count INT         NOT NULL,
+    attempts      INT         NOT NULL,
+    created_at    TIMESTAMP   NOT NULL,
+    last_attempt_at TIMESTAMP,
     sent_at       TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE (member_id, recall_id),
-    FOREIGN KEY (member_id) REFERENCES member (id),
+    FOREIGN KEY (member_id) REFERENCES member (id) ON DELETE CASCADE,
     FOREIGN KEY (recall_id) REFERENCES recall (id)
 );
 
