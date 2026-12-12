@@ -76,7 +76,8 @@ class SecurityConfig(
                 it.csrfTokenRepository(LoginCsrfTokenRepository(loginSessionPolicy))
                     .csrfTokenRequestHandler(CsrfTokenRequestAttributeHandler())
                     // 제공자 서버가 부르는 연결 해제 알림은 쿠키·토큰이 없다. 키·서명으로 확인한다(UnlinkWebhookController)
-                    .ignoringRequestMatchers("/api/auth/unlink/**")
+                    // 이메일 확인 링크는 메일 앱이 연 브라우저에서 와 로그인·XSRF 쿠키가 없을 수 있다. 비밀은 토큰이다(AlertSettingController)
+                    .ignoringRequestMatchers("/api/auth/unlink/**", "/api/email/verify")
             }
             // 최대 수명(1일·7일)이 지난 세션은 로그인 정보를 읽은 직후 지운다(LoginSessionPolicy)
             .addFilterAfter(LoginExpiryFilter(loginSessionPolicy), SecurityContextHolderFilter::class.java)

@@ -4,3 +4,8 @@ spring:
     import: optional:file:.env[.properties]
   datasource:
     url: jdbc:postgresql://localhost:5432/${DB_NAME}
+
+alkkuni:
+  # 메일을 보내지 않는다. 확인 링크가 필요하면 logging.level.com.alkkuni.api.mail=DEBUG로 본문을 본다(LogEmailSender)
+  mail:
+    type: log
