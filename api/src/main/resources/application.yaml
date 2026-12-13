@@ -121,8 +121,8 @@ alkkuni:
   # 회원 단위 호출 제한(MemberRateLimit, PLANNING.md "보안 운영" 2겹). 로그인한 회원의 쓰기 요청만 센다.
   rate-limit:
     # LOG_ONLY: 넘쳐도 통과시키고 warn 로그만("회원 호출 한도 초과"). ENFORCE: 429 + Retry-After.
-    # 운영 로그로 정상 사용자가 안 걸리는 걸 본 뒤 ENFORCE로 바꾼다
-    mode: LOG_ONLY
+    # LOG_ONLY로 6일(2026-12-07~13) 운영 로그에 초과 0건이라 ENFORCE로 바꿨다. 정상 사용자가 걸리면 LOG_ONLY로 되돌린다
+    mode: ENFORCE
     limits:
       # 서랍 담기·빼기. 서랍이 회원당 20개라 빈 서랍을 1분 안에 다 채우고 몇 개 바꿔도 30번이면 된다.
       # 사람이 버튼을 누르는 속도(초당 1~2번)로는 1분 동안 계속 누르지 않는 한 닿지 않는다

@@ -214,7 +214,7 @@ groups:
             model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [26]}}]}
 
       # job_run에 한 줄도 없는 작업은 위 시계열 자체가 없어 못 잡는다. absent()가 빠진 작업 이름을 라벨로 돌려준다.
-      # notify-recalls는 운영 첫 실행(job_run 기록) 뒤에 넣는다. 먼저 넣으면 배포부터 첫 09:00 실행까지 계속 울린다.
+      # notify-recalls는 운영 첫 자동 실행(2026-12-13 09:00 KST) 뒤에 넣었다. 먼저 넣으면 배포부터 첫 실행까지 계속 울린다.
       # api가 죽어 지표가 통째로 없을 때는 api 다운이 잡으므로 api가 떠 있을 때만 본다.
       - uid: job-missing
         title: 작업 기록 없음
@@ -237,7 +237,8 @@ groups:
               expr: |
                 (absent(alkkuni_job_last_success_seconds{exported_job="incremental"})
                   or absent(alkkuni_job_last_success_seconds{exported_job="recall"})
-                  or absent(alkkuni_job_last_success_seconds{exported_job="backup"}))
+                  or absent(alkkuni_job_last_success_seconds{exported_job="backup"})
+                  or absent(alkkuni_job_last_success_seconds{exported_job="notify-recalls"}))
                 and on() max(up{service="api"}) == 1
           - refId: C
             datasourceUid: __expr__

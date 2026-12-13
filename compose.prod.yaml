@@ -19,7 +19,7 @@
 # mem_limit(api·batch 640m, db 512m, nginx 64m)은 운영 첫 적재(46,401건, 2026-11-16)에서 잰 피크로 확인했다.
 # batch 381MiB, api 356MiB, db 254MiB, 남은 메모리 최소 337MiB, swap 4MiB, OOM 0회. 모두 한도 안이라 그대로 둔다.
 # 적재 중 검색 타임아웃 2회는 메모리가 아니라 CPU 경합(batch+db가 vCPU 2개 포화)이었다. 증분·회수는 새벽에 돌린다.
-# 한도 합계(2GB 중): 이 파일 1,856m(api 640 + batch 640 + db 512 + nginx 64) + web(프론트 레포 compose) + alloy 192m(별도 compose, 로컬 약 100MiB).
+# 한도 합계(2GB 중): 이 파일 1,856m(api 640 + batch 640 + db 512 + nginx 64) + web(프론트 레포 compose) + alloy 256m(별도 compose, 운영 150~176MiB).
 # 한도는 상한이라 합이 2GB를 넘을 수 있지만, 실제 피크 합(위 실측 + web)이 넘지 않아야 한다. web을 붙이면 batch 실행 중 docker stats로 다시 잰다.
 
 # 프로젝트 이름을 고정한다. DB 볼륨(alkkuni_db-data)과 web이 들어오는 네트워크(alkkuni_default) 이름이 프로젝트 이름에서
