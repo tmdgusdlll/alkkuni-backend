@@ -1,0 +1,120 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "제품 검색·탐색·비교 조회",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1160,
+      652
+    ]
+  },
+  "lanes": [
+    {
+      "id": "browser",
+      "label": "브라우저"
+    },
+    {
+      "id": "web",
+      "label": "Next.js 서버 (SSR)"
+    },
+    {
+      "id": "api",
+      "label": "Spring API · 공개 조회"
+    },
+    {
+      "id": "db",
+      "label": "PostgreSQL 쿼리"
+    }
+  ],
+  "mainPath": [
+    "page",
+    "ssr",
+    "products",
+    "explore"
+  ],
+  "nodes": [
+    {
+      "id": "page",
+      "lane": "browser",
+      "col": 0,
+      "type": "frontend",
+      "label": "화면 요청",
+      "sublabel": "검색 · /explore · 상세",
+      "width": 160
+    },
+    {
+      "id": "ssr",
+      "lane": "web",
+      "col": 1,
+      "type": "frontend",
+      "label": "서버 렌더링",
+      "sublabel": "쿠키 없이 API 호출",
+      "width": 160
+    },
+    {
+      "id": "products",
+      "lane": "api",
+      "col": 2,
+      "type": "backend",
+      "label": "/api/products",
+      "sublabel": "로그인 불필요",
+      "width": 160
+    },
+    {
+      "id": "search",
+      "lane": "db",
+      "col": 3,
+      "type": "database",
+      "label": "검색 ?q=",
+      "sublabel": "네이티브 SQL · pg_trgm",
+      "width": 160
+    },
+    {
+      "id": "explore",
+      "lane": "db",
+      "col": 4,
+      "type": "database",
+      "label": "/explore",
+      "sublabel": "Kotlin JDSL · EXISTS",
+      "width": 160
+    },
+    {
+      "id": "compare",
+      "lane": "db",
+      "col": 5,
+      "type": "database",
+      "label": "/compare · /{id}",
+      "sublabel": "JPA 고정 쿼리",
+      "width": 160
+    }
+  ],
+  "edges": [
+    {
+      "from": "page",
+      "to": "ssr",
+      "variant": "emphasis"
+    },
+    {
+      "from": "ssr",
+      "to": "products",
+      "variant": "emphasis"
+    },
+    {
+      "from": "products",
+      "to": "search",
+      "label": "검색"
+    },
+    {
+      "from": "products",
+      "to": "explore",
+      "label": "성분별",
+      "variant": "emphasis"
+    },
+    {
+      "from": "products",
+      "to": "compare",
+      "label": "비교·상세"
+    }
+  ]
+}

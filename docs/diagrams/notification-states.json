@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "회수 알림 발송 상태",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1085,
+      610
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "label": "발송"
+    },
+    {
+      "id": "exceptions",
+      "label": "재시도·제외"
+    },
+    {
+      "id": "terminal",
+      "label": "실패 종료"
+    }
+  ],
+  "states": [
+    {
+      "id": "calc",
+      "type": "start",
+      "label": "대상 계산",
+      "sublabel": "09:00 매일",
+      "lane": "main",
+      "col": 0
+    },
+    {
+      "id": "pending",
+      "type": "active",
+      "label": "PENDING",
+      "sublabel": "(회원,회수) 유니크",
+      "lane": "main",
+      "col": 2
+    },
+    {
+      "id": "sent",
+      "type": "success",
+      "label": "SENT",
+      "sublabel": "한 통씩 커밋",
+      "lane": "main",
+      "col": 4
+    },
+    {
+      "id": "retry",
+      "type": "failure",
+      "label": "일시 오류",
+      "sublabel": "다음 날 다시",
+      "lane": "exceptions",
+      "col": 0
+    },
+    {
+      "id": "dropped",
+      "type": "neutral",
+      "label": "대기 삭제",
+      "sublabel": "조건에서 빠짐",
+      "lane": "exceptions",
+      "col": 1
+    },
+    {
+      "id": "failed",
+      "type": "failure",
+      "label": "FAILED",
+      "sublabel": "3번째 실패",
+      "lane": "terminal",
+      "col": 0,
+      "yOffset": -30
+    }
+  ],
+  "transitions": [
+    {
+      "id": "n-calc",
+      "from": "calc",
+      "to": "pending",
+      "label": "서랍·확인 주소",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "n-sent",
+      "from": "pending",
+      "to": "sent",
+      "label": "SES 성공",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "n-err",
+      "from": "pending",
+      "to": "retry",
+      "label": "일시 오류",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "route": "straight",
+      "labelAt": [
+        402,
+        233
+      ]
+    },
+    {
+      "id": "n-back",
+      "from": "retry",
+      "to": "pending",
+      "label": "다음 실행",
+      "fromSide": "left",
+      "toSide": "left",
+      "via": [
+        [
+          318,
+          307
+        ],
+        [
+          318,
+          157
+        ]
+      ]
+    },
+    {
+      "id": "n-fail",
+      "from": "retry",
+      "to": "failed",
+      "label": "3회째",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "route": "straight",
+      "labelAt": [
+        402,
+        378
+      ]
+    },
+    {
+      "id": "n-drop",
+      "from": "pending",
+      "to": "dropped",
+      "label": "알림 끔·서랍 뺌"
+    }
+  ]
+}

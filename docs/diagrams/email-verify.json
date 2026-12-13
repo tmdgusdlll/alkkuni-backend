@@ -1,0 +1,139 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "회수 알림 이메일 확인",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1160,
+      652
+    ]
+  },
+  "lanes": [
+    {
+      "id": "browser",
+      "label": "회원 브라우저"
+    },
+    {
+      "id": "api",
+      "label": "Spring API"
+    },
+    {
+      "id": "db",
+      "label": "PostgreSQL"
+    },
+    {
+      "id": "mail",
+      "label": "SES · 메일함"
+    }
+  ],
+  "mainPath": [
+    "input",
+    "limit",
+    "send",
+    "click",
+    "verify",
+    "confirm"
+  ],
+  "nodes": [
+    {
+      "id": "input",
+      "lane": "browser",
+      "col": 0,
+      "type": "frontend",
+      "label": "이메일 입력",
+      "sublabel": "PUT /api/me/email",
+      "width": 160
+    },
+    {
+      "id": "limit",
+      "lane": "api",
+      "col": 1,
+      "type": "security",
+      "label": "발송 한도 확인",
+      "sublabel": "1분 1통 · 하루 5통",
+      "width": 160
+    },
+    {
+      "id": "send",
+      "lane": "mail",
+      "col": 2,
+      "type": "cloud",
+      "label": "확인 메일 발송",
+      "sublabel": "256bit 토큰 링크",
+      "width": 160
+    },
+    {
+      "id": "click",
+      "lane": "browser",
+      "col": 3,
+      "type": "frontend",
+      "label": "메일 링크 클릭",
+      "sublabel": "로그인 없어도 됨",
+      "width": 160
+    },
+    {
+      "id": "verify",
+      "lane": "api",
+      "col": 4,
+      "type": "backend",
+      "label": "토큰 확인",
+      "sublabel": "POST /api/email/verify",
+      "width": 160
+    },
+    {
+      "id": "confirm",
+      "lane": "db",
+      "col": 5,
+      "type": "database",
+      "label": "주소 확정",
+      "sublabel": "member.email",
+      "width": 160
+    },
+    {
+      "id": "toggle",
+      "lane": "browser",
+      "col": 5,
+      "type": "frontend",
+      "label": "알림 켜기",
+      "sublabel": "PUT /api/me/recall-alert",
+      "width": 160
+    }
+  ],
+  "edges": [
+    {
+      "from": "input",
+      "to": "limit",
+      "label": "회원 행 잠금",
+      "variant": "emphasis"
+    },
+    {
+      "from": "limit",
+      "to": "send",
+      "label": "SES",
+      "variant": "emphasis"
+    },
+    {
+      "from": "send",
+      "to": "click",
+      "label": "메일함",
+      "variant": "emphasis"
+    },
+    {
+      "from": "click",
+      "to": "verify",
+      "variant": "emphasis"
+    },
+    {
+      "from": "verify",
+      "to": "confirm",
+      "variant": "emphasis"
+    },
+    {
+      "from": "confirm",
+      "to": "toggle",
+      "label": "이후 설정",
+      "variant": "dashed"
+    }
+  ]
+}

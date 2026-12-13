@@ -1,0 +1,315 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "알꾼이 시스템 아키텍처",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "users",
+      "type": "external",
+      "label": "사용자",
+      "sublabel": "모바일·PC 브라우저",
+      "pos": [
+        40,
+        280
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "cdn",
+      "type": "cloud",
+      "label": "CloudFront",
+      "sublabel": "HTTPS · ACM",
+      "pos": [
+        260,
+        280
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "nginx",
+      "type": "backend",
+      "label": "Nginx",
+      "sublabel": "경로 라우팅",
+      "pos": [
+        480,
+        280
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Next.js",
+      "sublabel": "SSR · web:3000",
+      "brand": "next-js",
+      "pos": [
+        480,
+        460
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Spring Boot API",
+      "sublabel": "Kotlin · api:8080",
+      "pos": [
+        700,
+        280
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "MVC + JPA"
+    },
+    {
+      "id": "oauth",
+      "type": "security",
+      "label": "소셜 로그인",
+      "sublabel": "카카오·네이버·구글",
+      "pos": [
+        700,
+        80
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL 17",
+      "sublabel": "데이터 · 세션",
+      "brand": "postgresql",
+      "pos": [
+        920,
+        280
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "batch",
+      "type": "backend",
+      "label": "Batch 컨테이너",
+      "sublabel": "alkkuni.job=…",
+      "pos": [
+        920,
+        460
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "cron 1회 실행"
+    },
+    {
+      "id": "food",
+      "type": "external",
+      "label": "식품안전나라",
+      "sublabel": "OpenAPI I0030·I0490",
+      "pos": [
+        1160,
+        460
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "s3",
+      "type": "cloud",
+      "label": "S3",
+      "sublabel": "원본 · DB 백업",
+      "pos": [
+        920,
+        620
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "ses",
+      "type": "cloud",
+      "label": "SES",
+      "sublabel": "알림 메일",
+      "pos": [
+        1160,
+        620
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "ci",
+      "type": "external",
+      "label": "GitHub Actions",
+      "sublabel": "build · test",
+      "brand": "github-actions",
+      "pos": [
+        480,
+        80
+      ],
+      "size": [
+        150,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "EC2 t4g.small · Docker Compose",
+      "wraps": [
+        "nginx",
+        "web",
+        "api",
+        "db",
+        "batch"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "users-cdn",
+      "from": "users",
+      "to": "cdn",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cdn-nginx",
+      "from": "cdn",
+      "to": "nginx",
+      "label": "원본",
+      "variant": "emphasis"
+    },
+    {
+      "id": "nginx-web",
+      "from": "nginx",
+      "to": "web",
+      "label": "/ 페이지",
+      "labelAt": [
+        555,
+        402
+      ]
+    },
+    {
+      "id": "nginx-api",
+      "from": "nginx",
+      "to": "api",
+      "label": "/api/**",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-db",
+      "from": "api",
+      "to": "db",
+      "label": "JPA·SQL",
+      "variant": "emphasis"
+    },
+    {
+      "id": "oauth-api",
+      "from": "oauth",
+      "to": "api",
+      "label": "OAuth2",
+      "variant": "security",
+      "labelAt": [
+        775,
+        212
+      ]
+    },
+    {
+      "id": "batch-db",
+      "from": "batch",
+      "to": "db",
+      "label": "upsert·매칭"
+    },
+    {
+      "id": "batch-food",
+      "from": "batch",
+      "to": "food",
+      "label": "수집"
+    },
+    {
+      "id": "batch-s3",
+      "from": "batch",
+      "to": "s3",
+      "label": "원본 보존",
+      "labelAt": [
+        995,
+        572
+      ]
+    },
+    {
+      "id": "batch-ses",
+      "from": "batch",
+      "to": "ses",
+      "label": "회수 알림"
+    },
+    {
+      "id": "ci-deploy",
+      "from": "ci",
+      "to": "nginx",
+      "label": "ECR·SSM 배포",
+      "variant": "dashed",
+      "labelAt": [
+        555,
+        212
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "요청 경로",
+      "items": [
+        "/ → Next.js SSR",
+        "/api/** → Spring API",
+        "세션은 PostgreSQL(spring-session-jdbc)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "주요 API",
+      "items": [
+        "/api/products · explore · compare",
+        "/api/ingredients · brands",
+        "/api/drawer · /api/admin/recalls"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "배치·운영 (KST)",
+      "items": [
+        "04:00 증분 · 04:30 회수 · 09:00 알림",
+        "05:30 pg_dump → S3 백업",
+        "Alloy·Loki·Prometheus → Grafana"
+      ]
+    }
+  ]
+}

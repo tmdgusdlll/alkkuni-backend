@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "회수 매칭 상태",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1085,
+      610
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "label": "매칭 경로"
+    },
+    {
+      "id": "waiting",
+      "label": "다시 맞춤 대기"
+    },
+    {
+      "id": "terminal",
+      "label": "자동 연결"
+    }
+  ],
+  "states": [
+    {
+      "id": "new",
+      "type": "start",
+      "label": "매칭 전",
+      "sublabel": "새 회수 저장",
+      "lane": "main",
+      "col": 0
+    },
+    {
+      "id": "matching",
+      "type": "decision",
+      "label": "RecallMatcher",
+      "sublabel": "매일 수집 끝",
+      "lane": "main",
+      "col": 1
+    },
+    {
+      "id": "pending",
+      "type": "waiting",
+      "label": "PENDING_REVIEW",
+      "sublabel": "이름 유사 후보",
+      "lane": "main",
+      "col": 2
+    },
+    {
+      "id": "confirmed",
+      "type": "success",
+      "label": "CONFIRMED",
+      "sublabel": "관리자 수락",
+      "lane": "main",
+      "col": 3
+    },
+    {
+      "id": "nomatch",
+      "type": "waiting",
+      "label": "NO_MATCH",
+      "sublabel": "매일 다시 맞춤",
+      "lane": "waiting",
+      "col": 1
+    },
+    {
+      "id": "auto",
+      "type": "success",
+      "label": "AUTO_MATCHED",
+      "sublabel": "신고번호 일치",
+      "lane": "terminal",
+      "col": 0,
+      "yOffset": -30
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t-new",
+      "from": "new",
+      "to": "matching",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "t-pending",
+      "from": "matching",
+      "to": "pending",
+      "label": "유사 후보",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelAt": [
+        325,
+        116
+      ]
+    },
+    {
+      "id": "t-accept",
+      "from": "pending",
+      "to": "confirmed",
+      "label": "accept",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelAt": [
+        479,
+        116
+      ]
+    },
+    {
+      "id": "t-none",
+      "from": "matching",
+      "to": "nomatch",
+      "label": "후보 없음",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "t-auto",
+      "from": "matching",
+      "to": "auto",
+      "label": "번호 일치",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "t-unlink",
+      "from": "confirmed",
+      "to": "nomatch",
+      "label": "해제·후보 없음",
+      "variant": "security",
+      "labelAt": [
+        556,
+        233
+      ]
+    }
+  ]
+}
