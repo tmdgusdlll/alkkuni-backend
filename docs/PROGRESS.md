@@ -187,14 +187,14 @@
       - 처음 한 번 확정(`feat/alert-email-confirm`, 2026-12-12): 운영 테스트에서 "로그인하면 알림 이메일이 이미 들어가 있다"는 지적 → 제공자 주소는 "이 주소로 받기"(같은 주소로 `PUT /api/me/email`, 204)를 눌러야 알림 주소가 된다. `GET /api/me`에 `alertEmailConfirmed`(= `email_verified AND email_from_user`). ③ 대상 조건은 `email_verified AND email_from_user AND recall_alert_enabled`(PLANNING "인증", ADR-007 수정 2). 프론트는 상세 첫 담기 모달·내 서랍 배너·알림 설정 "확인 전" 카드
         - PR #93 `/code-review`(Important 1 고침): 제공자 주소에 대문자가 섞여 있으면 같은 주소 비교가 실패해 "이 주소로 받기"가 확인 메일(202)로 빠지고 확정되지 않던 것 → 대소문자 무시 비교(확정하면 소문자로 저장)
       - (프론트) 알림 설정 화면(이메일 입력·알림 끄기)과 `/email/verify?token=` 화면(토큰을 POST로 보낸다. 메일 링크 미리보기가 GET으로 열어도 확정되지 않게 버튼이나 화면 로드 뒤 POST). 토큰이 URL 쿼리에 있어 그 화면은 `Referrer-Policy: no-referrer`(또는 토큰을 읽은 뒤 주소에서 지우기)로 외부 요청에 새지 않게 한다(보안 리뷰 참고 사항)
-    - [ ] ③ 발송(`feat/recall-notify`, 2026-12-12): V30 `notification`(회원·회수 유니크, 탈퇴 CASCADE), batch `alkkuni.job=notify-recalls`(`RecallNotifier`·`NotifyRecallsJob`, 잠금 `notify-recalls`), SES 발송기는 batch에 따로(`SesMailSender`, `sesv2`만 추가). 대상·발송 규칙은 PLANNING "회수 매칭·알림"
+    - [x] ③ 발송(`feat/recall-notify`, 2026-12-12): V30 `notification`(회원·회수 유니크, 탈퇴 CASCADE), batch `alkkuni.job=notify-recalls`(`RecallNotifier`·`NotifyRecallsJob`, 잠금 `notify-recalls`), SES 발송기는 batch에 따로(`SesMailSender`, `sesv2`만 추가). 대상·발송 규칙은 PLANNING "회수 매칭·알림"
       - 대상 계산은 `INSERT … SELECT … ON CONFLICT DO NOTHING` 한 번, 보내기 직전 조건에서 빠진 `PENDING`은 지운다. 한 통마다 따로 커밋(도중에 죽어도 보낸 메일을 다시 보내지 않음). 실패(다시 보낼 것 포함)가 있으면 다 처리한 뒤 작업 실패
       - 지표: 대시보드 배치 표·"작업 성공 없음" 규칙에 `notify-recalls` 추가. "작업 기록 없음"(absent) 규칙은 운영 첫 자동 실행 뒤에 넣었다(먼저 넣으면 첫 09:00까지 계속 울린다)
       - [x] (배포 뒤, 직접, 2026-12-12) 수동 실행 대상 0(연결된 제품을 담은 서랍 없음). 본인 계정으로 서랍 담은 시각을 `matched_at` 앞으로 당겨 시험 → SENT·메일 수신 확인. EC2에서 `run-job.sh`는 `sudo bash`(ssm-user 권한 없음). 첫 실행 전에 대상 수를 SELECT로 보고, `run-job.sh notify-recalls`를 손으로 한 번 돌려 받은 메일·`job_run`·`notification` 확인. 그다음 root crontab에 `0 0 * * * bash /opt/alkkuni/deploy/run-job.sh notify-recalls >> /opt/alkkuni/logs/cron-notify-recalls.log 2>&1`(UTC 00:00 = KST 09:00)
       - [x] (첫 09:00 실행 뒤, 2026-12-13) 09:00:21 cron 실행 SUCCEEDED(47ms, 대상 0, 04:30 `recall` 먼저 성공), `notification`은 시험 1건 SENT뿐. batch 컨테이너 106MiB 약 1초, 남은 메모리 최저 약 470MiB, swap 36→43MiB. `rules.yaml` job-missing에 `notify-recalls` 추가(`chore/notify-recalls-followup`)
         - 컨테이너 7일 추세(2026-12-07~13, working set): api는 배포마다 약 500MiB에서 시작해 반나절~하루 오르다 580~600MiB에서 평평(누수 아님, 힙 상한·힙 밖 메모리를 다 잡은 뒤 돌려주지 않는 모양. 12-08의 538MiB는 오르던 중 값). web 80~118MiB. alloy 150~176MiB로 평평하지만 한도 192m와 16MiB 차이라 256m로 올렸다(같은 PR, 손 배포: 앱 EC2 `/opt/alkkuni-alloy`에서 `docker compose --env-file /opt/alkkuni/.env --env-file .env up -d --wait`). api 한도(640m)는 평시 재시작이 나면 다시 본다
       - [ ] (③ 머지 뒤 프론트) `/my/alerts` "발송 준비 중" 배지, `/login`·메인 "회수 알림" 준비 중 문구 걷기, `/terms` 2조
-    - [ ] ④ 관리자 검수(`feat/admin-recall-review`, 2026-12-12, 설계 `docs/superpowers/specs/2026-12-12-admin-recall-review-design.md`): `GET /api/admin/recalls?status=PENDING_REVIEW|NO_MATCH|LINKED`, 후보 `accept`·`reject`, 회수 `unlink`. V31 `admin_audit_log`(INSERT만, 회원 FK 없음, 변경과 같은 트랜잭션)
+    - [x] ④ 관리자 검수(`feat/admin-recall-review`, 2026-12-12, 설계 `docs/superpowers/specs/2026-12-12-admin-recall-review-design.md`): `GET /api/admin/recalls?status=PENDING_REVIEW|NO_MATCH|LINKED`, 후보 `accept`·`reject`, 회수 `unlink`. V31 `admin_audit_log`(INSERT만, 회원 FK 없음, 변경과 같은 트랜잭션)
       - 권한: `/api/admin/**` `hasRole("ADMIN")` + 서비스 `@PreAuthorize`. 관리자 세션은 30분 무활동·로그인 유지 무시·최대 1일(`LoginSessionPolicy`)
       - 연결 해제는 그 짝을 후보 `REJECTED`로 남기고, `RecallMatcher`가 거절된 짝은 번호가 같아도 다시 자동 연결하지 않는다. 이미 보낸 메일은 되돌리지 않는다(대기 알림은 발송 직전 정리에서 지워진다)
       - 회수 행을 `FOR UPDATE`로 잠그고 판단한다. 이미 처리된 건 409 `ADMIN_ALREADY_PROCESSED`
@@ -202,8 +202,8 @@
       - 남는 한계: 잘못 연결된 제품 때문에 이미 SENT된 회원은 다시 연결해도 메일을 다시 받지 않는다(같은 회수를 두 번 보내지 않는다). 받은 메일의 제품명이 틀렸을 수 있다. 잘못된 자동 연결로 메일이 나간 일이 생기면 그때 따로 안내한다
       - Nginx `/admin` IP 제한은 넣지 않았다(사용자 결정 2026-12-12: 실제 보호는 API 권한, 집 IP가 바뀌면 잠김). 5~6주차 관리자 운영 도구 때 다시 본다
       - [x] (배포 뒤, 직접, 2026-12-13) V31 적용 확인, 운영 DB `UPDATE member SET role = 'ADMIN'` 뒤 로그아웃·재로그인(권한은 로그인 때 세션에 들어간다). 소셜 계정마다 회원이 따로라 관리자는 구글 계정 하나만 둔다(사용자 결정: 털릴 입구를 하나로)
-      - [ ] (프론트, 별도 PR) `/admin/recalls` 한 화면: 탭 검수 대기·후보 없음·연결됨, 수락·거절·연결 해제(확인 창), `role`이 ADMIN이 아니면 메인으로, noindex. 아이패드 가로 1180px 기준
-      - [ ] (프론트 배포 뒤) 검수 대기 18건 처리 → 다음 09:00 `notify-recalls` 결과 확인
+      - [x] (프론트, 별도 PR) `/admin/recalls` 한 화면: 탭 검수 대기·후보 없음·연결됨, 수락·거절·연결 해제(확인 창), `role`이 ADMIN이 아니면 메인으로, noindex. 아이패드 가로 1180px 기준(프론트 PR #46 2026-12-13 배포, 아바타 메뉴 ADMIN 전용 "관리자" 링크 프론트 PR #47 2026-12-14 배포)
+      - [x] (프론트 배포 뒤) 검수 대기 18건 처리(2026-12-14): 연결 4(`CONFIRMED`)·후보 없음 14(`NO_MATCH`), 자동 연결 16은 그대로. 감사 로그 수락 4·거절 61. 연결한 4건(메타그린 슬림업 3·슬림 플러스 1)을 담은 회원이 0이라 다음 `notify-recalls` 대상도 0이다. 09:00 실행은 12-13·12-14 모두 SUCCEEDED(대상 0), 04:30 `recall`도 매일 SUCCEEDED(399건)
   - 관리자: 파싱 검수, 회수 매칭 검수, `collect_request` 수집 현황·수동 실행, 제품 이미지 URL·구매 링크 등록·수정(2단계에서 저장 구조만 만든 것). 화면은 Next.js `/admin`(아이패드 가로 기준)
 - [ ] **5단계: 공개 배포**
   - CD 자동화(헬스 체크 실패 시 롤백), ~~백업·복구 훈련~~(3단계 앞으로 당김), 보안 체크리스트, 알림(Grafana Alerting → Slack ★ 항목, CloudWatch는 두 EC2 상태 검사만 → SNS → Chatbot → Slack)
@@ -266,6 +266,8 @@
    - batch CPU 제한(`cpus:`)은 보류(PR #42 리뷰). 적재 중 검색 타임아웃은 batch와 db가 함께 바빠서였고, batch만 막아도 batch가 db에 시키는 쿼리 부하는 그대로라 효과가 불확실하다. 매일 증분은 몇 분짜리다. 낮에 큰 작업을 돌리게 되면(4단계 관리자 수동 실행) `cpus` 제한 전후 검색 시간을 재서 정한다
    - jar 레이어 분리 전후 ECR push 크기 측정(PR #36에서 미룸)
    - 쓰지 않는 기본 VPC(172.31) 삭제(콘솔)
+   - CloudFront 원본 보호(2026-12-13 발견, 4단계 뒤): 보안 그룹 80이 CloudFront prefix list 전체를 열고 Nginx는 요청이 우리 배포를 거쳤는지 보지 않는다. 남의 CloudFront 배포를 원본으로 우리 EC2에 붙이면 WAF 속도 제한을 거치지 않는다. 해결: 우리 배포에서만 비밀 오리진 헤더를 붙이고 Nginx가 헤더가 없으면 403. 헤더 값은 SSM Parameter Store
+   - 수출용 판정(`ExportName`)이 "일본 FFC" 표기를 못 잡는다(2026-12-14 회수 검수 중 발견, `메타그린 슬림업(일본 FFC)`이 국내용). 규칙에 넣고 `alkkuni.job=mark-export`를 다시 돌린다. 메인 작업 뒤
 6. 1일 기준값 나머지(2026-11-09 계획)
    - 상한을 넣지 않은 기능성 원료: 프로바이오틱스 수·폴리감마글루탐산(개별인정형이 고시 최고량을 정상으로 넘음), 실리마린·포스파티딜세린·크레아틴(고시가 고정량), 식이섬유(원료마다 최고량이 다름). 개별인정형 원료 최고량을 따로 수집하게 되면 다시 본다
    - 기준값 보류 성분: 조단백질(대두단백 외 원료도 같은 이름), 총 플라보노이드(프로폴리스, 충족 41%·중앙값 17mg이라 용도별 하한 확인 필요), 로사빈·소포리코사이드(고시 값이 추출물 양). `docs/daily-reference.csv`의 `note`에 이유
@@ -328,6 +330,11 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-14 (4단계 회수 알림 운영 확인, `chore/recall-review-progress`, PR #98)
+- 검수 기준은 제조사다. 후보 순위는 제품명 유사도라 같은 이름의 다른 회사 제품이 올라온다. 다른 회사 제품에 잘못 연결하면 엉뚱한 회원에게 회수 메일이 가고 되돌릴 수 없어, 확신이 없으면 연결하지 않았다
+- 식약처가 신고번호를 새로 받은 제품(예: 메타그린 슬림업 …273 회수, 우리 DB에는 2025-11 재신고 …282만 있음)은 같은 이름·같은 제조사면 새 번호 제품에 연결했다. 소비자는 신고번호를 구분하지 못하고, 알림 누락이 더 위험하다
+- 같은 제품이 같은 사유로 소비기한(로트)마다 따로 공지되면(메타그린 슬림업 3건, 식약처 일련번호가 다름) 회수 행도 메일도 공지마다 따로 둔다(사용자 결정). 발송 때 회원·제품·사유로 묶는 안을 검토했지만, 공지마다 소비기한이 다른 독립 정보이고 지금 구조(`(member_id, recall_id)` 유니크)를 바꿀 만큼의 문제가 아니다
 
 ### 2026-12-14 (시스템 흐름 다이어그램, `docs/system-diagrams`, PR #97)
 - 아키텍처와 주요 흐름 9개(로그인 → 서랍, 제품 조회, 이메일 확인, 탈퇴·연결 해제, 제품 수집, 회수 알림, 매칭 상태, 발송 상태, CI/CD)를 `docs/diagrams/`에 HTML로 정리했다. 목차는 `index.html`
