@@ -50,3 +50,6 @@ out/
 
 ### 수집 원본 (로컬 RawStore) ###
 /data/
+
+# archify 다이어그램 검사 산출물(캡처·측정값)
+docs/diagrams/*.visual-check.*

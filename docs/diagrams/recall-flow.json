@@ -1,0 +1,139 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "회수 알림 흐름 (수집 → 매칭 → 검수 → 발송)",
+    "quality_profile": "showcase",
+    "viewBox": [
+      880,
+      528
+    ]
+  },
+  "lanes": [
+    {
+      "id": "batch",
+      "label": "새벽 배치 · 04:30 cron"
+    },
+    {
+      "id": "admin",
+      "label": "관리자 · /api/admin/recalls"
+    },
+    {
+      "id": "delivery",
+      "label": "알림 배치 · 09:00 cron"
+    }
+  ],
+  "phases": [
+    {
+      "id": "collect_phase",
+      "label": "수집",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "match_phase",
+      "label": "매칭·검수",
+      "fromCol": 2,
+      "toCol": 4,
+      "variant": "emphasis"
+    },
+    {
+      "id": "send_phase",
+      "label": "발송",
+      "fromCol": 5,
+      "toCol": 5
+    }
+  ],
+  "mainPath": [
+    "collect",
+    "raw",
+    "snapshot",
+    "match",
+    "review",
+    "notify"
+  ],
+  "nodes": [
+    {
+      "id": "collect",
+      "lane": "batch",
+      "col": 0,
+      "type": "external",
+      "label": "I0490 수집",
+      "sublabel": "식품안전나라 ~400건"
+    },
+    {
+      "id": "raw",
+      "lane": "batch",
+      "col": 1,
+      "type": "cloud",
+      "label": "S3 원본 저장",
+      "sublabel": "수집 시각 경로"
+    },
+    {
+      "id": "snapshot",
+      "lane": "batch",
+      "col": 2,
+      "type": "database",
+      "label": "스냅샷 반영",
+      "sublabel": "신규 · DELISTED"
+    },
+    {
+      "id": "match",
+      "lane": "batch",
+      "col": 3,
+      "type": "backend",
+      "label": "회수 매칭",
+      "sublabel": "신고번호 · pg_trgm"
+    },
+    {
+      "id": "review",
+      "lane": "admin",
+      "col": 4,
+      "type": "security",
+      "label": "관리자 검수",
+      "sublabel": "accept · reject"
+    },
+    {
+      "id": "notify",
+      "lane": "delivery",
+      "col": 5,
+      "type": "cloud",
+      "label": "SES 메일 발송",
+      "sublabel": "서랍 대상자 계산"
+    }
+  ],
+  "edges": [
+    {
+      "from": "collect",
+      "to": "raw",
+      "label": "원본"
+    },
+    {
+      "from": "raw",
+      "to": "snapshot",
+      "variant": "emphasis"
+    },
+    {
+      "from": "snapshot",
+      "to": "match",
+      "variant": "emphasis"
+    },
+    {
+      "from": "match",
+      "to": "review",
+      "label": "이름 유사",
+      "variant": "emphasis"
+    },
+    {
+      "from": "review",
+      "to": "notify",
+      "label": "확정",
+      "variant": "emphasis"
+    },
+    {
+      "from": "match",
+      "to": "notify",
+      "label": "AUTO_MATCHED"
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "로그인 → 서랍 담기",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1160,
+      652
+    ]
+  },
+  "lanes": [
+    {
+      "id": "browser",
+      "label": "브라우저"
+    },
+    {
+      "id": "provider",
+      "label": "소셜 제공자"
+    },
+    {
+      "id": "api",
+      "label": "Spring API"
+    },
+    {
+      "id": "db",
+      "label": "PostgreSQL"
+    }
+  ],
+  "mainPath": [
+    "start",
+    "consent",
+    "callback",
+    "back",
+    "add",
+    "lock"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "lane": "browser",
+      "col": 0,
+      "type": "frontend",
+      "label": "로그인 버튼",
+      "sublabel": "/oauth2/authorization/{id}",
+      "width": 160
+    },
+    {
+      "id": "consent",
+      "lane": "provider",
+      "col": 1,
+      "type": "security",
+      "label": "로그인·동의",
+      "sublabel": "카카오·네이버·구글",
+      "width": 160
+    },
+    {
+      "id": "callback",
+      "lane": "api",
+      "col": 2,
+      "type": "backend",
+      "label": "OAuth2 콜백",
+      "sublabel": "/login/oauth2/code/{id}",
+      "width": 160
+    },
+    {
+      "id": "member",
+      "lane": "db",
+      "col": 3,
+      "type": "database",
+      "label": "회원·세션 저장",
+      "sublabel": "spring-session-jdbc",
+      "width": 160
+    },
+    {
+      "id": "back",
+      "lane": "browser",
+      "col": 4,
+      "type": "frontend",
+      "label": "원래 화면 복귀",
+      "sublabel": "GET /api/me · XSRF",
+      "width": 160
+    },
+    {
+      "id": "add",
+      "lane": "api",
+      "col": 5,
+      "type": "backend",
+      "label": "서랍 담기",
+      "sublabel": "PUT /api/drawer/items/{id}",
+      "width": 160
+    },
+    {
+      "id": "lock",
+      "lane": "db",
+      "col": 5,
+      "type": "database",
+      "label": "회원 행 잠금",
+      "sublabel": "최대 20개 · 멱등",
+      "width": 160
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "consent",
+      "label": "302"
+    },
+    {
+      "from": "consent",
+      "to": "callback",
+      "label": "인가 코드",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "from": "callback",
+      "to": "member",
+      "label": "찾기·생성"
+    },
+    {
+      "from": "callback",
+      "to": "back",
+      "label": "302 + 세션 쿠키",
+      "variant": "emphasis"
+    },
+    {
+      "from": "back",
+      "to": "add",
+      "label": "X-XSRF-TOKEN",
+      "variant": "emphasis"
+    },
+    {
+      "from": "add",
+      "to": "lock",
+      "variant": "emphasis"
+    }
+  ]
+}

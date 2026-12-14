@@ -1,0 +1,122 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "CI/CD 배포 흐름",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1180,
+      652
+    ]
+  },
+  "lanes": [
+    {
+      "id": "dev",
+      "label": "개발자"
+    },
+    {
+      "id": "gha",
+      "label": "GitHub Actions"
+    },
+    {
+      "id": "aws",
+      "label": "AWS (OIDC)"
+    },
+    {
+      "id": "ec2",
+      "label": "EC2 · deploy.sh"
+    }
+  ],
+  "mainPath": [
+    "push",
+    "build",
+    "ecr",
+    "ssm",
+    "pull",
+    "up"
+  ],
+  "nodes": [
+    {
+      "id": "push",
+      "lane": "dev",
+      "col": 0,
+      "type": "frontend",
+      "label": "PR · main 머지",
+      "sublabel": "브랜치 → PR",
+      "width": 160
+    },
+    {
+      "id": "build",
+      "lane": "gha",
+      "col": 1,
+      "type": "backend",
+      "label": "build",
+      "sublabel": "./gradlew build",
+      "width": 160
+    },
+    {
+      "id": "ecr",
+      "lane": "aws",
+      "col": 2,
+      "type": "cloud",
+      "label": "ECR push",
+      "sublabel": "arm64 · sha·latest",
+      "width": 160
+    },
+    {
+      "id": "ssm",
+      "lane": "aws",
+      "col": 3,
+      "type": "cloud",
+      "label": "SSM 명령",
+      "sublabel": "send-command · SSH 없음",
+      "width": 160
+    },
+    {
+      "id": "pull",
+      "lane": "ec2",
+      "col": 4,
+      "type": "backend",
+      "label": ".env · 이미지 pull",
+      "sublabel": "Parameter Store",
+      "width": 160
+    },
+    {
+      "id": "up",
+      "lane": "ec2",
+      "col": 5,
+      "type": "backend",
+      "label": "교체 · compose up",
+      "sublabel": "헬스 체크 · 실패 시 롤백",
+      "width": 160
+    }
+  ],
+  "edges": [
+    {
+      "from": "push",
+      "to": "build",
+      "variant": "emphasis"
+    },
+    {
+      "from": "build",
+      "to": "ecr",
+      "label": "main만",
+      "variant": "emphasis"
+    },
+    {
+      "from": "ecr",
+      "to": "ssm",
+      "variant": "emphasis"
+    },
+    {
+      "from": "ssm",
+      "to": "pull",
+      "variant": "emphasis"
+    },
+    {
+      "from": "pull",
+      "to": "up",
+      "variant": "emphasis"
+    }
+  ]
+}

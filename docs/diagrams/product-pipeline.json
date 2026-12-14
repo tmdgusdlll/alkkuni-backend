@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "제품 데이터 수집·정규화 파이프라인",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1070,
+      520
+    ]
+  },
+  "stages": [
+    {
+      "label": "원천"
+    },
+    {
+      "label": "수집"
+    },
+    {
+      "label": "정규화"
+    },
+    {
+      "label": "저장"
+    },
+    {
+      "label": "제공"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "i0030",
+      "type": "external",
+      "label": "식품안전나라",
+      "sublabel": "I0030 품목제조 신고",
+      "stage": 0,
+      "row": 0
+    },
+    {
+      "id": "incr",
+      "type": "backend",
+      "label": "증분 수집",
+      "sublabel": "매일 04:00 · CHNG_DT",
+      "stage": 1,
+      "row": 0
+    },
+    {
+      "id": "init",
+      "type": "backend",
+      "label": "초기 적재",
+      "sublabel": "수동 · 전체 47페이지",
+      "stage": 1,
+      "row": 2
+    },
+    {
+      "id": "raw",
+      "type": "cloud",
+      "label": "S3 원본",
+      "sublabel": "수집 시각 경로",
+      "stage": 1,
+      "row": 1
+    },
+    {
+      "id": "upsert",
+      "type": "backend",
+      "label": "ProductUpserter",
+      "sublabel": "해시·판정 버전 멱등",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "link",
+      "type": "backend",
+      "label": "연결 작업",
+      "sublabel": "성분·카테고리·브랜드",
+      "stage": 2,
+      "row": 1
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "product · 성분 함량",
+      "stage": 3,
+      "row": 0
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "조회 API",
+      "sublabel": "검색·탐색·비교",
+      "stage": 4,
+      "row": 0
+    }
+  ],
+  "flows": [
+    {
+      "id": "pull-incr",
+      "from": "i0030",
+      "to": "incr",
+      "label": "변경분",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "pull-init",
+      "from": "i0030",
+      "to": "init",
+      "label": "전체"
+    },
+    {
+      "id": "incr-raw",
+      "from": "incr",
+      "to": "raw",
+      "label": "원본 보존",
+      "labelAt": [
+        315,
+        214
+      ]
+    },
+    {
+      "id": "incr-upsert",
+      "from": "incr",
+      "to": "upsert",
+      "variant": "emphasis",
+      "label": "I0030 행",
+      "route": "straight"
+    },
+    {
+      "id": "init-upsert",
+      "from": "init",
+      "to": "upsert",
+      "label": "I0030 행"
+    },
+    {
+      "id": "upsert-db",
+      "from": "upsert",
+      "to": "db",
+      "label": "함량 파싱",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "link-db",
+      "from": "link",
+      "to": "db",
+      "label": "사전 매핑"
+    },
+    {
+      "id": "db-api",
+      "from": "db",
+      "to": "api",
+      "variant": "emphasis",
+      "label": "조회"
+    }
+  ]
+}
