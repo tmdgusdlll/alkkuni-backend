@@ -1,6 +1,6 @@
 # 운영(EC2 한 대): nginx + api + db, batch는 필요할 때 한 번 실행.
 # 값은 EC2의 .env에서 읽는다: DB_NAME, DB_USERNAME, DB_PASSWORD, FOODSAFETY_API_KEY, IMAGE_REGISTRY, RAW_STORE_BUCKET, API_TAG, BATCH_TAG,
-# KAKAO_CLIENT_ID·SECRET, NAVER_CLIENT_ID·SECRET, GOOGLE_CLIENT_ID·SECRET, KAKAO_ADMIN_KEY·KAKAO_APP_ID
+# KAKAO_CLIENT_ID·SECRET, NAVER_CLIENT_ID·SECRET, GOOGLE_CLIENT_ID·SECRET, KAKAO_ADMIN_KEY·KAKAO_APP_ID, ORIGIN_VERIFY_SECRET
 # .env는 deploy/deploy.sh가 배포 때마다 Parameter Store(/alkkuni/prod)에서 다시 만들고, 태그는 배포한 커밋 sha로 둔다.
 #
 # 배포:     deploy/deploy.sh <sha> (ci-cd.yml이 SSM으로 부른다). pull 후 up -d --no-deps --wait api, down은 쓰지 않는다
@@ -48,10 +48,18 @@ services:
     # 패치 버전까지 고정한다. 마이너 태그(1.30-alpine)는 가리키는 이미지가 바뀌어 커밋을 되돌려도 nginx가 되돌아가지 않는다.
     # 패치는 nginx 보안 공지를 보고 이 줄을 PR로 올린다.
     image: nginx:1.30.8-alpine
+    # IPv4에만 묶는다. IPv6 요청은 docker-proxy를 거쳐 브리지 주소로 보여 원본 보호 예외(default.conf geo)에 걸린다.
+    # CloudFront 원본은 EC2 퍼블릭 DNS(A 레코드만)라 지금도 IPv4로만 붙는다.
     ports:
-      - "80:80"
+      - "0.0.0.0:80:80"
+    # 설정 파일을 템플릿으로 넣어 기동 때 이미지 entrypoint가 ORIGIN_VERIFY_SECRET 자리만 바꿔 conf.d/default.conf로 쓴다(원본 보호).
+    # 필터를 두어 다른 환경변수 이름이 nginx 변수와 겹쳐도 바뀌지 않게 한다. 배포 때는 deploy.sh가 다시 렌더링한 뒤 reload한다.
+    # :? 는 빈 값도 막는다. 빈 비밀이면 헤더 없는 요청이 그대로 통과한다.
+    environment:
+      ORIGIN_VERIFY_SECRET: ${ORIGIN_VERIFY_SECRET:?}
+      NGINX_ENVSUBST_FILTER: ^ORIGIN_VERIFY_SECRET$$
     volumes:
-      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/default.conf:/etc/nginx/templates/default.conf.template:ro
     restart: unless-stopped
     mem_limit: 64m
     logging: *logging

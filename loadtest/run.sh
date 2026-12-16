@@ -4,6 +4,7 @@
 #   ./run.sh load-page | stress [api|page] | batch <RPS> | crawler
 # 결과는 out/<단계>.json(요약)·.log(화면 출력)·.html(웹 대시보드 그래프)에 남는다.
 # 대상 Nginx는 limit_req를 뺀 설정이어야 한다(안 빼면 같은 IP라 429가 난다).
+# 대상 Nginx는 원본 보호로 X-Origin-Verify 헤더가 없으면 403이다(사설 10.x는 예외 아님). 다시 잴 때 k6 요청에 헤더를 붙인다(PROGRESS 다음 할 일 5).
 # 설정 파일은 파일 단위 바인드 마운트라 sed -i(새 파일로 바꿔치기) 뒤엔 nginx를 다시 만들어야 반영된다(--force-recreate nginx).
 set -uo pipefail
 cd "$(dirname "$0")"
