@@ -17,5 +17,6 @@
 | [011](011-session-spring-session-jdbc.md) | 로그인 상태 유지: 세션 + `spring-session-jdbc` | 채택 (구현 전) |
 | [012](012-cache-order.md) | 캐시 순서: 브라우저 → CloudFront → Redis | 채택 |
 | [013](013-sales-estimate-for-ordering.md) | 판매 여부는 생산실적으로 추정하고 순서에만 쓴다 | 채택 |
+| [014](014-cloudfront-origin-verify.md) | 원본 보호: CloudFront 비밀 헤더를 Nginx가 확인 | 채택 (배포 전) |
 
 새 ADR은 다음 번호로 이 폴더에 먼저 쓴다. 형식: 상태·날짜 / 맥락 / 결정 / 검토한 대안 / 결과 / 재검토 조건.
