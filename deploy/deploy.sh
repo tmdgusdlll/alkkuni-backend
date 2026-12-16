@@ -20,6 +20,11 @@ copy() { if [ -e "$1" ] || ! optional "$3"; then cp -p "$1" "$2"; fi; }
 cd /opt/alkkuni
 umask 077
 compose() { docker compose -f compose.prod.yaml "$@"; }
+# Nginx 설정은 템플릿이라(compose.prod.yaml) reload만으로는 바뀐 파일이 반영되지 않는다. 이미지의 렌더링 스크립트를 다시 돌리고,
+# 문법 검사(nginx -t)가 실패하면 reload하지 않고 실패로 끝낸다(배포 중이면 롤백). 이 커밋 이전 설정(템플릿 없음)이면 렌더링은 건너뛴다.
+reload_nginx() {
+  compose exec -T nginx sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh > /dev/null && nginx -t -q && nginx -s reload'
+}
 
 # 1. 새 파일을 .next/에 받는다. 서버 파일을 손으로 고치지 않고 깃에 있는 것만 쓴다.
 rm -rf .next && mkdir -p .next/deploy/nginx
@@ -70,7 +75,7 @@ rollback() {
     exit 1
   fi
   for f in "${FILES[@]}"; do copy ".prev/$f" "$f" "$f"; done
-  if compose up -d --wait --wait-timeout 180 db nginx api && compose exec -T nginx nginx -s reload; then
+  if compose up -d --wait --wait-timeout 180 db nginx api && reload_nginx; then
     echo "직전 배포로 되돌렸다($(grep '^API_TAG=' .env | cut -d= -f2 | tr -d "'"))" >&2
   else
     echo "롤백도 실패했다. 직접 확인이 필요하다" >&2
@@ -88,7 +93,8 @@ compose up -d --no-deps --wait --wait-timeout 180 api
 echo "api healthy: $(( $(date +%s) - start ))초"
 
 # 5. Nginx 설정 파일이 바뀌었을 수 있어 다시 읽힌다. 마지막으로 Nginx를 거쳐 헬스를 확인한다.
-compose exec -T nginx nginx -s reload
+# localhost 요청은 원본 보호 헤더 없이 통과한다(deploy/nginx/default.conf의 geo).
+reload_nginx
 curl -fsS --retry 5 --retry-delay 2 --retry-all-errors http://localhost/actuator/health
 echo
 trap - ERR

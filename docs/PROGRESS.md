@@ -266,7 +266,14 @@
    - batch CPU 제한(`cpus:`)은 보류(PR #42 리뷰). 적재 중 검색 타임아웃은 batch와 db가 함께 바빠서였고, batch만 막아도 batch가 db에 시키는 쿼리 부하는 그대로라 효과가 불확실하다. 매일 증분은 몇 분짜리다. 낮에 큰 작업을 돌리게 되면(4단계 관리자 수동 실행) `cpus` 제한 전후 검색 시간을 재서 정한다
    - jar 레이어 분리 전후 ECR push 크기 측정(PR #36에서 미룸)
    - 쓰지 않는 기본 VPC(172.31) 삭제(콘솔)
-   - CloudFront 원본 보호(2026-12-13 발견, 4단계 뒤): 보안 그룹 80이 CloudFront prefix list 전체를 열고 Nginx는 요청이 우리 배포를 거쳤는지 보지 않는다. 남의 CloudFront 배포를 원본으로 우리 EC2에 붙이면 WAF 속도 제한을 거치지 않는다. 해결: 우리 배포에서만 비밀 오리진 헤더를 붙이고 Nginx가 헤더가 없으면 403. 헤더 값은 SSM Parameter Store
+   - CloudFront 원본 보호(2026-12-13 발견, `fix/cloudfront-origin-verify`에서 코드 반영): 머지 전에 직접 할 것과 순서. 반대로 하면 사이트 전체가 403이다
+     1. SSM `/alkkuni/prod/ORIGIN_VERIFY_SECRET`(SecureString)에 `openssl rand -hex 32` 값을 넣는다. 없으면 배포가 이미지 pull 단계에서 멈춘다(compose `:?`, 서버는 그대로)
+     2. CloudFront 원본 → 사용자 지정 헤더 `X-Origin-Verify`에 같은 값을 넣고 배포 완료(Deployed)를 기다린다
+     3. PR 머지 → CI/CD 배포 성공 확인
+     4. 확인: 사이트·검색·로그인·Grafana 외부 프로브가 정상인지. EC2 `/opt/alkkuni`에서 `docker compose -f compose.prod.yaml logs --since 5m nginx | grep -o 'ra=[^ ]*' | sort | uniq -c`로 외부 요청의 `ra=`가 CloudFront 공인 IP인지 본다. 사설 대역(172.x 등)이면 예외에 걸려 보호가 꺼진 것이다. 배포 헬스 체크 curl의 `ra=`도 같이 봐 둔다(예외 대역이 맞았는지)
+     - 남의 CloudFront 배포로 403을 직접 재현하려면 배포를 하나 더 만들어야 해서 하지 않는다. 헤더 판정은 로컬에서 확인했다(작업 로그 2026-12-16)
+   - 비밀 교체는 값 하나라 SSM·CloudFront를 바꾸는 사이 잠깐 403이 난다. 필요해지면 옛 값·새 값을 둘 다 받게 map에 한 줄 더 둔다(지금은 안 함)
+   - 부하 테스트를 다시 할 때: 발생기가 VPC 사설 IP(10.x)로 대상 nginx를 부르면 이제 403이다. k6 요청에 `X-Origin-Verify` 헤더를 붙이거나 테스트 EC2의 SSM 값으로 같은 비밀을 쓴다
    - 수출용 판정(`ExportName`)이 "일본 FFC" 표기를 못 잡는다(2026-12-14 회수 검수 중 발견, `메타그린 슬림업(일본 FFC)`이 국내용). 규칙에 넣고 `alkkuni.job=mark-export`를 다시 돌린다. 메인 작업 뒤
 6. 1일 기준값 나머지(2026-11-09 계획)
    - 상한을 넣지 않은 기능성 원료: 프로바이오틱스 수·폴리감마글루탐산(개별인정형이 고시 최고량을 정상으로 넘음), 실리마린·포스파티딜세린·크레아틴(고시가 고정량), 식이섬유(원료마다 최고량이 다름). 개별인정형 원료 최고량을 따로 수집하게 되면 다시 본다
@@ -330,6 +337,14 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-16 (CloudFront 원본 보호, `fix/cloudfront-origin-verify`)
+- 문제: 보안 그룹 80이 CloudFront prefix list 전체를 열어, 남의 CloudFront 배포가 우리 EC2를 원본으로 삼으면 우리 WAF(속도 제한·관리형 규칙)를 거치지 않는다. Nginx `limit_req`는 그대로 걸리지만 WAF 0겹이 빠진다
+- 해결: 우리 배포만 원본 사용자 지정 헤더 `X-Origin-Verify`에 SSM 비밀을 붙이고, Nginx가 값이 다르면 server 단계에서 403(위치 매칭·호출 제한 전). 비교는 `map "$from_host:$http_x_origin_verify"`로 하고 `if`는 `return`만 쓴다
+- 비밀을 설정 파일에 넣는 방법: nginx 공식 이미지의 템플릿(`/etc/nginx/templates/*.template` → envsubst)으로 마운트하고 `NGINX_ENVSUBST_FILTER`로 그 변수 하나만 바꾼다. 파일 이름은 `default.conf` 그대로 둬 deploy.sh의 파일 묶음·롤백(.prev)을 바꾸지 않았다. 템플릿은 기동 때만 렌더링되므로 deploy.sh의 reload를 "렌더링 스크립트 재실행 → `nginx -t` → reload"(`reload_nginx`)로 바꿨다. 덤으로 설정 문법 오류가 이제 배포 실패(롤백)로 드러난다
+- 예외: 서버 안의 `curl localhost`(deploy.sh 헬스 체크, 프론트 deploy-web.sh의 robots.txt)는 Docker 포트 프록시를 거치면 127.0.0.1이 아니라 브리지 게이트웨이로 찍힐 수 있어(로컬 Docker Desktop `192.168.65.1`, EC2 리눅스는 확인 필요), 루프백과 Docker 기본 대역(172.16/12·192.168/16)을 실제 연결 주소(`$realip_remote_addr`)로 통과시킨다. `$remote_addr`는 real_ip 때문에 XFF 값이라 꾸밀 수 있다. 처음 계획(127.0.0.1만 예외)으로는 배포 헬스 체크가 403이 됐을 것이다. 프론트 스크립트에 헤더를 넣는 안은 두 레포 배포 순서가 묶여 뺐다. VPC(10.x)는 예외가 아니다
+- 대가: Docker가 외부 요청까지 사용자 공간 프록시로 받는 구성이면 CloudFront 요청도 172.x로 찍혀 보호가 꺼진다(장애는 아님). 기본 iptables 구성은 원래 출발지를 보존한다. 접근 로그에 `ra=$realip_remote_addr`를 붙여 배포 뒤 확인한다(대시보드 정규식은 `rt=` 앞을 `.*`로 넘겨 영향 없음)
+- 로컬 확인(nginx 1.30.8-alpine, 가짜 api·web, 외부를 흉내 낸 10.99.0.0/24 네트워크): `nginx -t` 통과, 렌더링된 파일에서 `$host` 등 nginx 변수 그대로. 외부 헤더 없음·틀린 값·빈 값·`1:` 위조·XFF `127.0.0.1` 위조 모두 403, 맞는 값 200(`/`·`/actuator/health`). 호스트 `curl localhost`(Docker Desktop은 `ra=192.168.65.1`)·컨테이너 안 127.0.0.1은 200. `reload_nginx`가 바뀐 템플릿을 반영했고, 템플릿 디렉터리가 없는 옛 설정에서도 스크립트가 0으로 끝난다(롤백 경로). 비밀이 없거나 빈 값이면 `compose config`가 실패한다
 
 ### 2026-12-14 (4단계 회수 알림 운영 확인, `chore/recall-review-progress`, PR #98)
 - 검수 기준은 제조사다. 후보 순위는 제품명 유사도라 같은 이름의 다른 회사 제품이 올라온다. 다른 회사 제품에 잘못 연결하면 엉뚱한 회원에게 회수 메일이 가고 되돌릴 수 없어, 확신이 없으면 연결하지 않았다
