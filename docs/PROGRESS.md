@@ -267,7 +267,7 @@
    - jar 레이어 분리 전후 ECR push 크기 측정(PR #36에서 미룸)
    - 쓰지 않는 기본 VPC(172.31) 삭제(콘솔)
    - CloudFront 원본 보호(2026-12-13 발견, `fix/cloudfront-origin-verify`에서 코드 반영): 머지 전에 직접 할 것과 순서. 반대로 하면 사이트 전체가 403이다
-     1. SSM `/alkkuni/prod/ORIGIN_VERIFY_SECRET`(SecureString)에 `openssl rand -hex 32` 값을 넣는다(hex만. nginx map은 대소문자를 가리지 않아 base64면 강도가 준다). 없으면 배포가 이미지 pull 단계에서 멈춘다(compose `:?`, 서버는 그대로)
+     1. SSM `/alkkuni/prod/ORIGIN_VERIFY_SECRET`(SecureString)에 `openssl rand -hex 32` 값을 넣는다(hex만. map 정규식 키에 그대로 들어간다). 없으면 배포가 이미지 pull 단계에서 멈춘다(compose `:?`, 서버는 그대로)
      2. CloudFront 원본 → 사용자 지정 헤더 `X-Origin-Verify`에 같은 값을 넣고 배포 완료(Deployed)를 기다린다
      3. PR 머지 → CI/CD 배포 성공 확인
      4. 확인: 사이트·검색·로그인·Grafana 외부 프로브가 정상인지. EC2 `/opt/alkkuni`에서 `docker compose -f compose.prod.yaml logs --since 5m nginx | grep -o 'ra=[^ ]*' | sort | uniq -c`로 외부 요청의 `ra=`가 CloudFront 공인 IP인지 본다. 사설 대역(172.x 등)이면 예외에 걸려 보호가 꺼진 것이다. 배포 헬스 체크 curl의 `ra=`도 같이 봐 둔다(예외 대역이 맞았는지)
@@ -337,6 +337,11 @@
 - [ ] 상표(KIPRIS) 확인 (도메인은 `kuromi.click`으로 확보, 2026-11-06)
 
 ## 작업 로그
+
+### 2026-12-16 (원본 보호 배포 실패 수정, `fix/origin-verify-map-hash`)
+- PR #99 배포 실패: 새 nginx가 `could not build map_hash, you should increase map_hash_bucket_size: 64`로 기동하지 못하고 재시작을 반복해, deploy.sh의 reload가 실패하고 직전 배포(da29d95)로 자동 롤백됐다. 문자열 map 키 `"0:"+64자 비밀`(66바이트)이 ARM 기본 해시 버킷 64바이트를 넘었다. 로컬 검증 비밀이 9자라 못 잡았다
+- 고침: 비밀 줄을 정규식 키 `"~^0:<비밀>$"`로 바꿈(해시 테이블 밖이라 길이 제한 없음, 대소문자 구분). 64자 비밀로 로컬 재확인: 기동·`nginx -t` 통과, 헤더 없음·틀림·대문자·앞 32자만·뒤에 덧붙임·`1:`·XFF 위조 403, 맞는 값·호스트 localhost 200, `reload_nginx` 0
+- SSM 비밀과 CloudFront 헤더는 이미 넣은 그대로 쓴다(롤백된 옛 nginx는 헤더를 무시한다)
 
 ### 2026-12-16 (CloudFront 원본 보호, `fix/cloudfront-origin-verify`)
 - 문제: 보안 그룹 80이 CloudFront prefix list 전체를 열어, 남의 CloudFront 배포가 우리 EC2를 원본으로 삼으면 우리 WAF(속도 제한·관리형 규칙)를 거치지 않는다. Nginx `limit_req`는 그대로 걸리지만 WAF 0겹이 빠진다
