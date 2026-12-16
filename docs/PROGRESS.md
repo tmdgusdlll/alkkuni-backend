@@ -267,7 +267,7 @@
    - jar 레이어 분리 전후 ECR push 크기 측정(PR #36에서 미룸)
    - 쓰지 않는 기본 VPC(172.31) 삭제(콘솔)
    - CloudFront 원본 보호(2026-12-13 발견, `fix/cloudfront-origin-verify`에서 코드 반영): 머지 전에 직접 할 것과 순서. 반대로 하면 사이트 전체가 403이다
-     1. SSM `/alkkuni/prod/ORIGIN_VERIFY_SECRET`(SecureString)에 `openssl rand -hex 32` 값을 넣는다. 없으면 배포가 이미지 pull 단계에서 멈춘다(compose `:?`, 서버는 그대로)
+     1. SSM `/alkkuni/prod/ORIGIN_VERIFY_SECRET`(SecureString)에 `openssl rand -hex 32` 값을 넣는다(hex만. nginx map은 대소문자를 가리지 않아 base64면 강도가 준다). 없으면 배포가 이미지 pull 단계에서 멈춘다(compose `:?`, 서버는 그대로)
      2. CloudFront 원본 → 사용자 지정 헤더 `X-Origin-Verify`에 같은 값을 넣고 배포 완료(Deployed)를 기다린다
      3. PR 머지 → CI/CD 배포 성공 확인
      4. 확인: 사이트·검색·로그인·Grafana 외부 프로브가 정상인지. EC2 `/opt/alkkuni`에서 `docker compose -f compose.prod.yaml logs --since 5m nginx | grep -o 'ra=[^ ]*' | sort | uniq -c`로 외부 요청의 `ra=`가 CloudFront 공인 IP인지 본다. 사설 대역(172.x 등)이면 예외에 걸려 보호가 꺼진 것이다. 배포 헬스 체크 curl의 `ra=`도 같이 봐 둔다(예외 대역이 맞았는지)
@@ -344,6 +344,7 @@
 - 비밀을 설정 파일에 넣는 방법: nginx 공식 이미지의 템플릿(`/etc/nginx/templates/*.template` → envsubst)으로 마운트하고 `NGINX_ENVSUBST_FILTER`로 그 변수 하나만 바꾼다. 파일 이름은 `default.conf` 그대로 둬 deploy.sh의 파일 묶음·롤백(.prev)을 바꾸지 않았다. 템플릿은 기동 때만 렌더링되므로 deploy.sh의 reload를 "렌더링 스크립트 재실행 → `nginx -t` → reload"(`reload_nginx`)로 바꿨다. 덤으로 설정 문법 오류가 이제 배포 실패(롤백)로 드러난다
 - 예외: 서버 안의 `curl localhost`(deploy.sh 헬스 체크, 프론트 deploy-web.sh의 robots.txt)는 Docker 포트 프록시를 거치면 127.0.0.1이 아니라 브리지 게이트웨이로 찍힐 수 있어(로컬 Docker Desktop `192.168.65.1`, EC2 리눅스는 확인 필요), 루프백과 Docker 기본 대역(172.16/12·192.168/16)을 실제 연결 주소(`$realip_remote_addr`)로 통과시킨다. `$remote_addr`는 real_ip 때문에 XFF 값이라 꾸밀 수 있다. 처음 계획(127.0.0.1만 예외)으로는 배포 헬스 체크가 403이 됐을 것이다. 프론트 스크립트에 헤더를 넣는 안은 두 레포 배포 순서가 묶여 뺐다. VPC(10.x)는 예외가 아니다
 - 대가: Docker가 외부 요청까지 사용자 공간 프록시로 받는 구성이면 CloudFront 요청도 172.x로 찍혀 보호가 꺼진다(장애는 아님). 기본 iptables 구성은 원래 출발지를 보존한다. 접근 로그에 `ra=$realip_remote_addr`를 붙여 배포 뒤 확인한다(대시보드 정규식은 `rt=` 앞을 `.*`로 넘겨 영향 없음)
+- PR #99 `/code-review`: IPv6로 들어온 요청은 docker-proxy가 받아 브리지 주소로 넘겨 예외에 걸린다(Important) → 포트를 `0.0.0.0:80:80`으로 IPv4에만 묶음. 비밀 헤더가 api·web으로 넘어감(Nit) → location마다 `proxy_set_header X-Origin-Verify ""`. map 키 대소문자 무시(Nit) → 비밀은 hex만이라고 명시. `/security-review`는 지적 0건
 - 로컬 확인(nginx 1.30.8-alpine, 가짜 api·web, 외부를 흉내 낸 10.99.0.0/24 네트워크): `nginx -t` 통과, 렌더링된 파일에서 `$host` 등 nginx 변수 그대로. 외부 헤더 없음·틀린 값·빈 값·`1:` 위조·XFF `127.0.0.1` 위조 모두 403, 맞는 값 200(`/`·`/actuator/health`). 호스트 `curl localhost`(Docker Desktop은 `ra=192.168.65.1`)·컨테이너 안 127.0.0.1은 200. `reload_nginx`가 바뀐 템플릿을 반영했고, 템플릿 디렉터리가 없는 옛 설정에서도 스크립트가 0으로 끝난다(롤백 경로). 비밀이 없거나 빈 값이면 `compose config`가 실패한다
 
 ### 2026-12-14 (4단계 회수 알림 운영 확인, `chore/recall-review-progress`, PR #98)
