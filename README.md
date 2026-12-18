@@ -42,15 +42,16 @@
 | 정규화 | 비정형 함량 문자열 → 성분·수치·단위·1일 함량, 성분명 사전 | 운영 중 |
 | 검색 | 제품명·제조사 부분 일치 + 오타 허용, 성분 검색, 판매 추정 제품 우선 | 운영 중 |
 | 비교·상세 | 성분별 함량순 탐색, 2~3개 제품 비교, 제품 상세·회수 이력 | 운영 중 |
-| 로그인·서랍 | 카카오·네이버·구글 로그인, 관심 제품 담기 | 진행 예정 |
-| 회수 알림 | 서랍에 담은 제품이 회수되면 이메일 | 진행 예정 |
+| 로그인·서랍 | 카카오·네이버·구글 로그인, 관심 제품 담기, 탈퇴·연결 해제 웹훅 | 운영 중 |
+| 회수 알림 | 서랍에 담은 제품이 회수되면 이메일 | 운영 중 |
+| 관리자 검수 | 자동 매칭이 애매한 회수 건을 관리자가 수락·거절 | 운영 중 |
 
 ## 아키텍처
 
 ![알꾼이 아키텍처](docs/images/architecture.jpg)
 
-- **월 AWS 비용 5만원 이하** ([ADR-004](docs/adr/004-single-ec2-with-db.md)): EC2 한 대에 Nginx·Next.js·API·PostgreSQL을 함께 둡니다. RDS 대신 매일 `pg_dump` → S3 백업(30일 보관)
-- **직접 접속 차단**: 보안 그룹은 80번을 CloudFront prefix list에만 엽니다. SSH 없이 SSM으로만 접속
+- **월 AWS 비용 7만원 이하** ([ADR-004](docs/adr/004-single-ec2-with-db.md)): EC2 한 대에 Nginx·Next.js·API·PostgreSQL을 함께 둡니다. RDS 대신 매일 `pg_dump` → S3 백업(30일 보관)
+- **직접 접속 차단**: 보안 그룹은 80번을 CloudFront prefix list에만 열고, Nginx가 CloudFront가 붙인 비밀 헤더를 확인해 남의 CloudFront 배포로 우회하는 요청도 막습니다([ADR-014](docs/adr/014-cloudfront-origin-verify.md)). SSH 없이 SSM으로만 접속
 - **배치는 상주하지 않음** ([ADR-009](docs/adr/009-batch-multi-module-on-demand-container.md)): cron이 컨테이너를 띄우고, 작업이 끝나면 사라집니다. advisory lock으로 중복 실행 방지
 - **배포**: GitHub Actions(OIDC, 장기 키 없음) → ECR → SSM으로 교체 → 헬스체크 실패 시 직전 버전으로 자동 롤백
 
@@ -73,7 +74,7 @@
 - **ANALYZE 11분**: 긴 한글 문자열 정렬(glibc collation)이 원인 → 쓰지 않는 열의 통계 제외, 31.8초
 - **GPTBot 사흘 약 26만 건**: robots.txt 차단, WAF 속도 제한을 1주 모니터링 후 차단 전환
 
-자세한 과정은 [포트폴리오(Notion)](https://app.notion.com/p/411b42bce2db815094b7c27c24bc4c4f)의 기술 스토리·트러블슈팅에 있습니다. 전체 설계 결정은 [`docs/adr/`](docs/adr/)에 있습니다 (ADR 001~013).
+자세한 과정은 [포트폴리오(Notion)](https://app.notion.com/p/411b42bce2db815094b7c27c24bc4c4f)의 기술 스토리·트러블슈팅에 있습니다. 전체 설계 결정은 [`docs/adr/`](docs/adr/)에 있습니다 (ADR 001~014).
 
 ## 프로젝트 구조
 
@@ -94,10 +95,10 @@ alkkuni-backend
 - [x] 공공데이터 수집 파이프라인 (초기 적재 · 일일 증분 · 회수 · 생산실적)
 - [x] 함량 파싱·성분 정규화, 검색·탐색·비교·상세 API
 - [x] 운영 배포 (CloudFront·WAF, OIDC CI/CD, 자동 롤백, 매일 DB 백업)
-- [ ] 부하 테스트 · 백업 복구 훈련
-- [ ] 소셜 로그인 (카카오·네이버·구글) + 내 서랍
-- [ ] 회수 알림 (Outbox + SES)
-- [ ] 모니터링 (Prometheus · Grafana · Loki)
+- [x] 부하 테스트 · 백업 복구 훈련
+- [x] 소셜 로그인 (카카오·네이버·구글) + 내 서랍
+- [x] 회수 알림 (발송 batch + SES) · 관리자 검수
+- [x] 모니터링 (Prometheus · Grafana · Loki, Slack 알림)
 
 진행 기록은 [`docs/PROGRESS.md`](docs/PROGRESS.md)에 있습니다.
 
