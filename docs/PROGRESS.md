@@ -266,20 +266,16 @@
    - batch CPU 제한(`cpus:`)은 보류(PR #42 리뷰). 적재 중 검색 타임아웃은 batch와 db가 함께 바빠서였고, batch만 막아도 batch가 db에 시키는 쿼리 부하는 그대로라 효과가 불확실하다. 매일 증분은 몇 분짜리다. 낮에 큰 작업을 돌리게 되면(4단계 관리자 수동 실행) `cpus` 제한 전후 검색 시간을 재서 정한다
    - jar 레이어 분리 전후 ECR push 크기 측정(PR #36에서 미룸)
    - 쓰지 않는 기본 VPC(172.31) 삭제(콘솔)
-   - CloudFront 원본 보호(2026-12-13 발견, `fix/cloudfront-origin-verify`에서 코드 반영): 머지 전에 직접 할 것과 순서. 반대로 하면 사이트 전체가 403이다
-     1. SSM `/alkkuni/prod/ORIGIN_VERIFY_SECRET`(SecureString)에 `openssl rand -hex 32` 값을 넣는다(hex만. map 정규식 키에 그대로 들어간다). 없으면 배포가 이미지 pull 단계에서 멈춘다(compose `:?`, 서버는 그대로)
-     2. CloudFront 원본 → 사용자 지정 헤더 `X-Origin-Verify`에 같은 값을 넣고 배포 완료(Deployed)를 기다린다
-     3. PR 머지 → CI/CD 배포 성공 확인
-     4. 확인: 사이트·검색·로그인·Grafana 외부 프로브가 정상인지. EC2 `/opt/alkkuni`에서 `docker compose -f compose.prod.yaml logs --since 5m nginx | grep -o 'ra=[^ ]*' | sort | uniq -c`로 외부 요청의 `ra=`가 CloudFront 공인 IP인지 본다. 사설 대역(172.x 등)이면 예외에 걸려 보호가 꺼진 것이다. 배포 헬스 체크 curl의 `ra=`도 같이 봐 둔다(예외 대역이 맞았는지)
-     - 남의 CloudFront 배포로 403을 직접 재현하려면 배포를 하나 더 만들어야 해서 하지 않는다. 헤더 판정은 로컬에서 확인했다(작업 로그 2026-12-16)
-   - 비밀 교체는 값 하나라 SSM·CloudFront를 바꾸는 사이 잠깐 403이 난다. 필요해지면 옛 값·새 값을 둘 다 받게 map에 한 줄 더 둔다(지금은 안 함)
+   - 원본 보호 비밀 교체는 값 하나라 SSM·CloudFront를 바꾸는 사이 잠깐 403이 난다. 필요해지면 map에 옛 값·새 값을 둘 다 둔다(지금은 안 함). 교체 뒤에는 배포를 한 번 돌려 nginx가 새 값을 렌더링하게 한다
    - 부하 테스트를 다시 할 때: 발생기가 VPC 사설 IP(10.x)로 대상 nginx를 부르면 이제 403이다. k6 요청에 `X-Origin-Verify` 헤더를 붙이거나 테스트 EC2의 SSM 값으로 같은 비밀을 쓴다
    - 수출용 판정(`ExportName`)이 "일본 FFC" 표기를 못 잡는다(2026-12-14 회수 검수 중 발견, `메타그린 슬림업(일본 FFC)`이 국내용). 규칙에 넣고 `alkkuni.job=mark-export`를 다시 돌린다. 메인 작업 뒤
+   - 관리자 배치 수동 실행(2026-12-17 목록에 올림, 메인 작업 뒤): PLANNING "관리자 운영 도구" 설계대로 API는 `job_run`에 요청 행만 쓰고(V17 주석의 `REQUESTED` 상태·요청자·요청 시각 추가, `started_at` NOT NULL 풀기) EC2 cron이 1분마다 집어 `run-job.sh`를 부른다. 그전에는 EC2에서 `run-job.sh <job>`을 직접 돌린다. 검증: 관리자 버튼 → 1분 안에 `RUNNING` → `SUCCEEDED`와 건수, 같은 작업이 겹치면 실행 잠금으로 막히는지
 6. 1일 기준값 나머지(2026-11-09 계획)
    - 상한을 넣지 않은 기능성 원료: 프로바이오틱스 수·폴리감마글루탐산(개별인정형이 고시 최고량을 정상으로 넘음), 실리마린·포스파티딜세린·크레아틴(고시가 고정량), 식이섬유(원료마다 최고량이 다름). 개별인정형 원료 최고량을 따로 수집하게 되면 다시 본다
    - 기준값 보류 성분: 조단백질(대두단백 외 원료도 같은 이름), 총 플라보노이드(프로폴리스, 충족 41%·중앙값 17mg이라 용도별 하한 확인 필요), 로사빈·소포리코사이드(고시 값이 추출물 양). `docs/daily-reference.csv`의 `note`에 이유
 
 ## 완료
+- [x] CloudFront 원본 보호(PR #99·#100, 2026-12-16 배포, ADR-014): 남의 CloudFront 배포를 거친 요청은 `X-Origin-Verify` 비밀이 없어 Nginx 403. 운영 확인: 배포 뒤 5분 nginx 로그 `ra=` 외부 요청 64건(15.158.231.234 60건·3.172.65.210 4건)이 모두 AWS ip-ranges `CLOUDFRONT_ORIGIN_FACING`, 배포 헬스 체크 curl은 `172.18.0.1`(Docker 브리지 게이트웨이, 예외 대역이 필요했음을 확인)
 
 - [x] 검색 목록 쿼리 개선: 관련도순·최신순은 한 페이지를 고른 뒤 그 20개에만 함량 LATERAL을 붙이고, 전체 건수는 목록 쿼리에 `count(*) OVER ()`로 붙여 검색 CTE를 한 번만 돌린다. 운영 복원본 "아연" 검색 DB 시간 571ms → 203ms(목록+건수, EXPLAIN 5회 중앙값, 2026-12-04 재측정. 처음 적은 350→186ms는 1회 측정에 건수 추정이었다), 테스트용 EC2 부하 테스트 20 RPS p95 1m0s(오류 97.76%) → 301ms(오류 0%) (PR #72, 2026-12-03)
 - [x] 매일 수집 cron 운영 확인: 2026-11-20 새벽(UTC 11-19 19:00·19:30) `incremental`·`recall` 모두 `job_run` SUCCEEDED, 건수가 로그와 같고 I0030 커서가 2026-11-20으로 옮겨짐. 측정값은 작업 로그 2026-11-20
@@ -342,6 +338,7 @@
 - PR #99 배포 실패: 새 nginx가 `could not build map_hash, you should increase map_hash_bucket_size: 64`로 기동하지 못하고 재시작을 반복해, deploy.sh의 reload가 실패하고 직전 배포(da29d95)로 자동 롤백됐다. 문자열 map 키 `"0:"+64자 비밀`(66바이트)이 ARM 기본 해시 버킷 64바이트를 넘었다. 로컬 검증 비밀이 9자라 못 잡았다
 - 고침: 비밀 줄을 정규식 키 `"~^0:<비밀>$"`로 바꿈(해시 테이블 밖이라 길이 제한 없음, 대소문자 구분). 64자 비밀로 로컬 재확인: 기동·`nginx -t` 통과, 헤더 없음·틀림·대문자·앞 32자만·뒤에 덧붙임·`1:`·XFF 위조 403, 맞는 값·호스트 localhost 200, `reload_nginx` 0
 - SSM 비밀과 CloudFront 헤더는 이미 넣은 그대로 쓴다(롤백된 옛 nginx는 헤더를 무시한다)
+- 운영 확인(PR #100 배포 뒤, 사용자): nginx 로그 `ra=` 외부 요청은 모두 CloudFront 원본 대역(ip-ranges `CLOUDFRONT_ORIGIN_FACING`), 헬스 체크는 `172.18.0.1`. EC2 리눅스에서도 `curl localhost`가 브리지 게이트웨이로 찍혀 127.0.0.1만 예외였다면 배포가 실패했을 것이다
 
 ### 2026-12-16 (CloudFront 원본 보호, `fix/cloudfront-origin-verify`)
 - 문제: 보안 그룹 80이 CloudFront prefix list 전체를 열어, 남의 CloudFront 배포가 우리 EC2를 원본으로 삼으면 우리 WAF(속도 제한·관리형 규칙)를 거치지 않는다. Nginx `limit_req`는 그대로 걸리지만 WAF 0겹이 빠진다
