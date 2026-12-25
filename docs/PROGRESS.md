@@ -334,6 +334,13 @@
 
 ## 작업 로그
 
+### 2026-12-25 (Meta 수집기 차단, `fix/block-meta-webindexer`)
+- 문제: Nginx 로그 약 하루치(12-24 20:24 KST부터)에 Meta AI 검색 수집기(`meta-webindexer`) 요청이 38,134건, 그중 38,095건이 `/explore?` 조합 주소였다. 이 속도면 한 달에 100만 건을 넘어 CloudFront 무료 요금제 기준을 혼자 넘길 수 있다. `robots.txt`의 `*` 규칙이 `/explore?`를 이미 막고 있는데도 왔다
+- 고침: Nginx에서 이름이 `meta-webindexer`이고 경로가 `/explore`면 403. 제품 상세 등은 열어 둔다(AI 검색 봇은 막지 않는 2026-12-05 방침). 프론트 `robots.txt`에도 이름을 적는다(프론트 `fix/robots-meta-webindexer`)
+- 기각: WAF 사용자 지정 규칙(문자열 조건이 CloudFront Pro 전용, 콘솔에서 확인), IP 차단(목록 관리가 필요하고 링크 미리보기까지 막힐 수 있음)
+- 남는 것: 403도 CloudFront를 거치므로 요청 수는 바로 줄지 않는다. 배포 며칠 뒤 요청 수를 다시 센다. 이름을 바꿔 오는 수집기는 못 막는다
+- 확인(로컬, 운영과 같은 `nginx:1.30.8-alpine` ARM, 64자 비밀): `nginx -t` 통과, 수집기의 `/explore`·쿼리·인코딩 경로·대문자 이름 403, 수집기의 상세·메인·robots.txt와 일반 브라우저·Googlebot·facebookexternalhit의 `/explore` 200
+
 ### 2026-12-16 (원본 보호 배포 실패 수정, `fix/origin-verify-map-hash`)
 - PR #99 배포 실패: 새 nginx가 `could not build map_hash, you should increase map_hash_bucket_size: 64`로 기동하지 못하고 재시작을 반복해, deploy.sh의 reload가 실패하고 직전 배포(da29d95)로 자동 롤백됐다. 문자열 map 키 `"0:"+64자 비밀`(66바이트)이 ARM 기본 해시 버킷 64바이트를 넘었다. 로컬 검증 비밀이 9자라 못 잡았다
 - 고침: 비밀 줄을 정규식 키 `"~^0:<비밀>$"`로 바꿈(해시 테이블 밖이라 길이 제한 없음, 대소문자 구분). 64자 비밀로 로컬 재확인: 기동·`nginx -t` 통과, 헤더 없음·틀림·대문자·앞 32자만·뒤에 덧붙임·`1:`·XFF 위조 403, 맞는 값·호스트 localhost 200, `reload_nginx` 0
